@@ -202,7 +202,7 @@
     const isToday = rec && rec.checkedDay === today;
     const opens = opensOn(b);
     const age = b.dataset.nudgeDate ? daysBetween(b.dataset.nudgeDate, today) : null;
-    const openLine = opens && opens > today ? `Should open around ${shortDate(opens)} (5 days after delivery). ` : '';
+    const openLine = opens && opens > today ? `Estimated opening date: ${shortDate(opens)}. ` : '';
     if (s === 'sent') return { tone: 'ok', title: '✓ Review requested', line: 'Amazon accepted the request.' };
     if (s === 'already') return { tone: 'muted', title: 'Already requested', line: 'Amazon already sent one for this order.' };
     if (s === 'skippedReturn') {
@@ -213,14 +213,14 @@
     const pastNow = s === 'closed' || pastByDates(b, today) || (s === 'notEligible' && isToday && !(opens && opens > today) && age !== null && age > 30);
     if (pastNow) return { tone: 'muted', title: 'Past the 30-day window', line: `Amazon only allows requests up to 30 days after delivery${closes ? ` (last day ~${shortDate(closes)})` : ''}.` };
     if (s === 'notEligible' && isToday) {
-      return { tone: 'muted', title: 'Not eligible yet', line: `${openLine}Amazon said not yet today. ReviewNudge asks again tomorrow.`, action: 'Try now' };
+      return { tone: 'muted', title: 'Not eligible yet', line: `${openLine}Amazon said no today. We’ll check again tomorrow.`, action: 'Check & request review' };
     }
     if (s === 'error' && isToday) return { tone: 'err', title: "Didn't go through", line: rec.detail, action: 'Request review' };
     if (opens && opens > today) {
-      return { tone: 'muted', title: 'Not eligible yet', line: `${openLine}Request Reviews picks it up once Amazon opens it.`, action: 'Try now' };
+      return { tone: 'muted', title: 'Not eligible yet', line: `${openLine}Amazon checks eligibility before sending.`, action: 'Check & request review' };
     }
     if (age !== null && age < OPENS_AFTER_DELIVERY_DAYS) {
-      return { tone: 'muted', title: 'Not eligible yet', line: 'Ordered less than 5 days ago. Request Reviews picks it up once Amazon opens it.', action: 'Try now' };
+      return { tone: 'muted', title: 'Not eligible yet', line: 'Ordered less than 5 days ago. Amazon checks eligibility before sending.', action: 'Check & request review' };
     }
     const confirmed = s === 'eligible' && rec.verifiedDay === today;
     return {
@@ -596,15 +596,24 @@
   }
 
   // ---------- per-order popup ----------
-  function placeUnder(box, anchor) {
+  function positionPop() {
+    if (!pop || pop.hidden) return;
+    const anchor = buttons.get(popId);
+    if (!anchor?.isConnected) return closePop();
     const r = anchor.getBoundingClientRect();
-    box.style.visibility = 'hidden';
-    box.hidden = false;
-    const w = box.offsetWidth || 280;
     const vw = document.documentElement.clientWidth || window.innerWidth;
-    const left = Math.max(8, Math.min(r.left, vw - w - 8));
-    Object.assign(box.style, { position: 'absolute', left: `${left + window.scrollX}px`, top: `${r.bottom + window.scrollY + 6}px` });
-    box.style.visibility = '';
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    if (r.bottom < 0 || r.top > vh) return closePop();
+    const gap = 9;
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    const above = r.bottom + gap + h > vh - 8 && r.top > vh - r.bottom;
+    const left = Math.max(8, Math.min(r.left - 12, vw - w - 8));
+    const top = above ? r.top - h - gap : r.bottom + gap;
+    pop.dataset.side = above ? 'above' : 'below';
+    pop.style.left = `${left}px`;
+    pop.style.top = `${Math.max(8, Math.min(top, vh - h - 8))}px`;
+    pop.style.setProperty('--tip', `${Math.max(14, Math.min(w - 14, r.left + r.width / 2 - left))}px`);
   }
 
   function buildPop() {
@@ -612,8 +621,10 @@
     pop = el('div');
     pop.id = 'nudge-pop';
     pop.hidden = true;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-labelledby', 'nudge-pop-heading');
     pop.innerHTML = `
-      <div class="nudge-pop-head"><span class="nudge-pop-title"></span><button type="button" class="nudge-x" aria-label="Close">×</button></div>
+      <div class="nudge-pop-head"><span id="nudge-pop-heading" class="nudge-pop-title"></span><button type="button" class="nudge-x" aria-label="Close">×</button></div>
       <div class="nudge-pop-line"></div>
       <button type="button" class="nudge-pop-action"></button>`;
     document.body.appendChild(pop);
@@ -635,13 +646,14 @@
     const action = pop.querySelector('.nudge-pop-action');
     action.hidden = !x.action || busy;
     action.textContent = x.action || '';
+    positionPop();
   }
 
   function openPop(id) {
     buildPop();
     popId = id;
+    pop.hidden = false;
     renderPop();
-    placeUnder(pop, buttons.get(id));
     for (const b of buttons.values()) paintOne(b);
   }
   function closePop() {
@@ -1408,7 +1420,7 @@
     }
     const warning = single && returnsUnread ? RETURNS_NOTES[returnsUnread] : '';
     if (rec.status === 'sent') {
-      if (single) notice(warning ? `Review requested ✓. ${warning}` : 'Review requested ✓', warning ? 'info' : 'ok', null, !!warning);
+      if (single) notice(warning ? { title: 'Review requested · Returns check incomplete', detail: warning } : 'Review requested ✓', warning ? 'warn' : 'ok', null, !!warning);
     } else if (rec.status === 'error' || rec.status === 'unknown') {
       attention = true;
       renderLauncher();
@@ -1474,19 +1486,19 @@
       toast.id = 'nudge-toast';
       toast.setAttribute('data-nudge-ui', '');
       toast.setAttribute('role', 'status');
-      toast.innerHTML = '<span class="nudge-toast-text"></span><button type="button" class="nudge-x" aria-label="Close">×</button>';
+      toast.innerHTML = '<span class="nudge-toast-icon" aria-hidden="true"></span><span class="nudge-toast-text"></span><button type="button" class="nudge-x" aria-label="Close">×</button>';
       document.body.appendChild(toast);
       toast.querySelector('.nudge-x').addEventListener('click', (e) => {
         e.stopPropagation();
         toast.hidden = true;
       });
     }
-    // One sentence per line, so a new sentence never continues a line.
     const box = toast.querySelector('.nudge-toast-text');
     box.textContent = '';
-    for (const sentence of String(text).split(/(?<=[.!?])\s+(?=[A-Z0-9"“(↩])/)) {
-      box.appendChild(el('span', 'nudge-toast-line', sentence));
-    }
+    const lines = typeof text === 'string' ? text.split(/(?<=[.!?])\s+(?=[A-Z0-9"“(↩])/) : [text.title, text.detail];
+    for (const line of lines) if (line) box.appendChild(el('span', 'nudge-toast-line', line));
+    if (text.next) box.appendChild(el('span', 'nudge-toast-line nudge-next', text.next));
+    toast.querySelector('.nudge-toast-icon').textContent = tone === 'ok' ? '✓' : tone === 'warn' || tone === 'err' ? '!' : 'i';
     toast.dataset.tone = tone || 'info';
     toast.onclick = onClick
       ? () => {
@@ -1494,6 +1506,15 @@
           onClick();
         }
       : null;
+    box.tabIndex = onClick ? 0 : -1;
+    if (onClick) box.setAttribute('role', 'button');
+    else box.removeAttribute('role');
+    box.onkeydown = onClick ? (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toast.click();
+      }
+    } : null;
     toast.style.cursor = onClick ? 'pointer' : 'default';
     toast.hidden = false;
     clearTimeout(toastTimer);
@@ -1533,6 +1554,19 @@
       .filter((k) => tally[k])
       .map((k) => (k === 'sent' ? `Sent ${tally[k]}` : `${tally[k]} ${tally[k] === 1 ? ONE[k] || k : k}`))
       .join(' · ');
+  }
+
+  function batchNotice(tally, page, next, warning) {
+    const { sent = 0, ...rest } = tally;
+    const detail = [page > 1 && plural(page, 'page'), summary(rest)].filter(Boolean).join(' · ');
+    if (warning) {
+      return {
+        title: `${sent} sent · Returns check incomplete`,
+        detail: [warning, detail].filter(Boolean).join('\n'),
+        next,
+      };
+    }
+    return { title: sent ? `${plural(sent, 'review request')} sent` : 'No review requests sent', detail, next };
   }
 
   const pageIds = () => [...buttons].filter(([, b]) => b.isConnected).map(([id]) => id);
@@ -1701,11 +1735,16 @@
       if (skipped.size) tally['returns/refunds skipped'] = skipped.size;
       const done = summary(tally);
       const head = stopReason ? `${stopReason} ` : stopped ? 'Stopped. ' : done ? 'Done. ' : '';
-      const text = `${head}${done ? `${done}${pagesNote}.` : stopReason || stopped ? '' : 'Nothing to send right now.'} ${comingUp(upcoming)} ${returnsUnread ? RETURNS_NOTES[returnsUnread] : ''}`
+      const next = comingUp(upcoming);
+      const warning = RETURNS_NOTES[returnsUnread];
+      const text = `${head}${done ? `${done}${pagesNote}.` : stopReason || stopped ? '' : 'Nothing to send right now.'} ${next} ${warning || ''}`
         .replace(/ {2,}/g, ' ') // plain spaces only: dates keep their no-break spaces
         .trim();
       setStatus(text);
-      notice(text, stopReason ? 'err' : tally.sent ? 'ok' : 'info', problemId ? () => showOrder(problemId) : null, true);
+      // Stopped runs retain the specific reason and the order shortcut.
+      const completed = !stopReason && !stopped && (done || warning);
+      const tone = stopReason || tally.errors ? 'err' : warning ? 'warn' : tally.sent && !stopped ? 'ok' : 'info';
+      notice(completed ? batchNotice(tally, page, next, warning) : text, tone, problemId ? () => showOrder(problemId) : null, true);
       renderLauncher();
       kickChecks(3000);
     }
@@ -1938,6 +1977,7 @@
       if (e.key === 'Escape') closePop();
     });
     window.addEventListener('resize', closePop);
+    window.addEventListener('scroll', positionPop, true);
 
     let repaintPending = null;
     api.storage.onChanged.addListener((changes, area) => {

@@ -775,8 +775,8 @@ async function main() {
     check('B6 summary names the next batch day', new RegExp(`already requested\\. Next batch: ${shortD(1)} \\(1 order\\)`).test(end), end);
     check('B6 Amazon.ca order used the Canada marketplace', st(env, id(20)).status === 'sent');
     check('B6 no tabs, no leftover frames', !env.bgTabs && frames(w) === 0 && openTabs(env).length === 1);
-    check('B6 each sentence on its own line; dates never split', toastLines(w).length === 3 && toastLines(w)[0] === 'Done.' && /^Next batch: /.test(toastLines(w)[2]) && /Sep\u00a0|Oct\u00a0|[A-Z][a-z]{2}\u00a0\d/.test(toastOf(w).textContent), JSON.stringify(toastLines(w)));
-    check('B6 summary notice counts every return/refund skipped (row label, badge, Manage Returns)', /^Done\. Sent 63 · 3 returns\/refunds skipped · 1 already requested\. Next batch:/.test(toastText(w)), toastText(w));
+    check('B6 green summary leads with the count and keeps dates together', toastOf(w).dataset.tone === 'ok' && toastLines(w).length === 3 && toastLines(w)[0] === '63 review requests sent' && /^Next batch: /.test(toastLines(w)[2]) && /[A-Z][a-z]{2}\u00a0\d/.test(toastOf(w).textContent), JSON.stringify(toastLines(w)));
+    check('B6 summary counts every return/refund skipped and every existing request', toastLines(w)[1] === '3 returns/refunds skipped · 1 already requested', toastText(w));
   }
 
   // B7: quick send rejected → falls back to Amazon's page (Yes) → sent; switches after 2
@@ -812,6 +812,7 @@ async function main() {
     const end = await sendAll(w);
     check('B9 CAPTCHA on the returns page → stops before sending anything, says why', /^Stopped\. Amazon showed a CAPTCHA while reading Manage Returns/.test(end) && !env.posts, end);
     check('B9 notice explains, red dot on the button', /CAPTCHA/.test(toastText(w)) && launcherOf(w).querySelector('[data-dot]').style.display === 'inline-block', toastText(w));
+    check('B9 sign-in and CAPTCHA stops retain error styling', toastOf(w).dataset.tone === 'err');
   }
 
   // B10: clicking the running button stops it
@@ -1052,6 +1053,7 @@ async function main() {
     const want = ages.filter((a) => a >= 9 && a <= 34).length;
     check('P1 continues to page 2 and 3, stops after the page with a 40-day-old order', env.listPages === 2 && Object.keys(env.sends).length === want, `pages=${env.listPages} sent=${Object.keys(env.sends).length}/${want}`);
     check('P1 summary covers every page and the next batch from page 1', new RegExp(`^Done\\. Sent ${want} across 3 pages\\. Next batch: `).test(end), end);
+    check('P1 compact summary shows pages and the next date', toastLines(w)[1] === '3 pages' && !!toastOf(w).querySelector('.nudge-next'));
   }
 
   // P2: first page has nothing ready yet → still checks the next page
@@ -1381,6 +1383,7 @@ async function main() {
     const w = await ready(env, env.openList(), 1);
     const end = await sendAll(w);
     check('H4 FBA returns unreadable → the summary says so', /Manage FBA returns couldn't be read/.test(end), end);
+    check('H4 partial coverage overrides the green success state', toastOf(w).dataset.tone === 'warn' && toastLines(w)[0] === '1 sent · Returns check incomplete' && toastText(w).includes('FBA'), toastText(w));
   }
 
   // H5: a slow Amazon page that answers late can't finish the next order's job
@@ -1713,8 +1716,31 @@ async function main() {
     const w = await ready(env, env.openList(), 1);
     await tap(env, w, x);
     check(`Single send warns about unreadable ${fba ? 'FBA' : 'seller'} returns`, env.posts[x] === 1 && toastText(w).includes('Review requested') && toastText(w).includes(fba ? "Manage FBA returns couldn't" : "Manage Returns couldn't"), toastText(w));
+    check('Single-order incomplete returns check uses an amber warning', toastOf(w).dataset.tone === 'warn' && toastText(w).includes('Returns check incomplete'));
     w.close();
   }
+
+  // jsdom has no layout engine. Supply the two measured rectangles explicitly.
+  {
+    const x = id(1301);
+    const env = new Env(new Site({ [x]: { age: 2, amazon: 'notEligible' } }));
+    const w = await ready(env, env.openList(), 1);
+    const pill = btnOf(w, x);
+    pill.getBoundingClientRect = () => ({ top: 700, bottom: 722, left: 900, width: 110 });
+    pill.click();
+    const pop = popOf(w);
+    Object.defineProperties(pop, { offsetHeight: { value: 116 }, offsetWidth: { value: 286 } });
+    w.dispatchEvent(new w.Event('scroll'));
+    check('Popup fits above a lower-right order', pop.dataset.side === 'above' && parseFloat(pop.style.top) + 116 < 700 && parseFloat(pop.style.left) + 286 < w.innerWidth);
+    check('Popup explains the action without sending', pop.querySelector('.nudge-pop-action').textContent === 'Check & request review' && !env.posts);
+    pill.getBoundingClientRect = () => ({ top: 10, bottom: 32, left: 5, width: 110 });
+    w.dispatchEvent(new w.Event('scroll'));
+    check('Popup moves below a top row and stays on screen', pop.dataset.side === 'below' && parseFloat(pop.style.top) > 32 && parseFloat(pop.style.left) >= 8);
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+    check('Escape dismisses the popup', !popVisible(w));
+    w.close();
+  }
+
 
   await sleep(300);
   console.log(`\nunhandled rejections: ${unhandled.length}${unhandled.length ? `\n${unhandled.slice(0, 5).join('\n---\n')}` : ''}`);

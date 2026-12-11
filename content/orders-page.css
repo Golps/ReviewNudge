@@ -23,66 +23,93 @@
   font-size: 20px; line-height: 20px; color: var(--nudge-sub); cursor: pointer;
 }
 
-/* ---- popup under an order's pill ---- */
+/* ---- order details, anchored to the active pill ---- */
 #nudge-pop {
-  width: 280px;
+  position: fixed;
+  width: 286px;
   max-width: calc(100vw - 16px);
   background: #fff;
   border: 1px solid var(--nudge-line);
-  border-left: 4px solid #879596;
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(15, 17, 17, .15);
-  padding: 10px 12px;
+  border-radius: 9px;
+  box-shadow: 0 3px 14px rgba(15, 17, 17, .18);
+  padding: 10px 12px 12px;
   font-size: 13px;
-  line-height: 19px;
+  line-height: 18px;
 }
-#nudge-pop[data-tone="ok"] { border-left-color: #1e8e3e; }
-#nudge-pop[data-tone="warn"] { border-left-color: #c9a400; }
-#nudge-pop[data-tone="err"], #nudge-pop[data-tone="returned"] { border-left-color: #b12704; }
-#nudge-pop[data-tone="info"] { border-left-color: #f0b35c; }
+#nudge-pop::before {
+  content: "";
+  position: absolute;
+  left: var(--tip);
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  border: solid var(--nudge-line);
+  border-width: 1px 0 0 1px;
+}
+#nudge-pop[data-side="below"]::before { top: -6px; transform: translateX(-50%) rotate(45deg); }
+#nudge-pop[data-side="above"]::before { bottom: -6px; transform: translateX(-50%) rotate(225deg); }
 #nudge-pop .nudge-pop-head { display: flex; align-items: center; gap: 8px; }
-#nudge-pop .nudge-pop-title { font-size: 14px; font-weight: 700; }
+#nudge-pop .nudge-pop-title { color: #232f3e; font-size: 14px; font-weight: 700; }
 #nudge-pop[data-tone="ok"] .nudge-pop-title { color: #1e6b34; }
+#nudge-pop[data-tone="warn"] .nudge-pop-title { color: #854800; }
 #nudge-pop[data-tone="err"] .nudge-pop-title, #nudge-pop[data-tone="returned"] .nudge-pop-title { color: #b12704; }
-#nudge-pop .nudge-pop-line { margin-top: 2px; color: var(--nudge-sub); word-break: break-word; }
+#nudge-pop .nudge-pop-line {
+  margin-top: 3px; color: #37414b; overflow-wrap: anywhere;
+  max-height: max(36px, calc(100vh - 116px)); overflow-y: auto;
+}
 #nudge-pop .nudge-pop-line:empty { display: none; }
 #nudge-pop .nudge-pop-action {
-  margin-top: 8px; height: 28px; padding: 0 14px; border-radius: 100px; border: 1px solid #888c8c;
+  margin-top: 9px; height: 28px; padding: 0 13px; border-radius: 100px; border: 1px solid #888c8c;
   background: #fff; color: var(--nudge-text); font-size: 13px; cursor: pointer;
 }
+#nudge-pop .nudge-pop-action:hover { background: #f7fafa; }
 #nudge-pop .nudge-pop-action[hidden] { display: none; }
 
-/* ---- notice at the bottom of the screen ---- */
+/* ---- compact bottom notice ---- */
 #nudge-toast {
+  --accent: #38627e;
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: 20px;
   transform: translateX(-50%);
-  /* Three columns: an empty spacer, the message, and the close button. The
-     spacer and button are the same width, so the message sits dead centre. */
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 28px;
-  align-items: center;
-  column-gap: 8px;
+  grid-template-columns: 19px minmax(0, 1fr) 24px;
+  align-items: start;
+  column-gap: 9px;
   width: max-content;
-  min-width: min(320px, calc(100vw - 32px));
-  max-width: min(640px, calc(100vw - 32px));
-  padding: 12px 10px;
-  text-align: center;
-  border-radius: 8px;
-  background: #232f3e;
-  color: #fff;
-  font-size: 14px;
-  line-height: 20px;
-  box-shadow: 0 4px 16px rgba(15, 17, 17, .25);
+  max-width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 11px 9px 11px 13px;
+  border-radius: 10px;
+  border: 1px solid #c2cfd9;
+  background: #fff;
+  color: #232f3e;
+  font-size: 13px;
+  line-height: 18px;
+  box-shadow: 0 4px 18px rgba(15, 17, 17, .16);
+  transition: opacity .3s ease;
 }
-#nudge-toast[data-tone="ok"] { background: #1e6b34; }
-#nudge-toast[data-tone="err"] { background: #b12704; }
-#nudge-toast::before { content: ""; }
-#nudge-toast .nudge-x { color: rgba(255, 255, 255, .85); margin: 0; padding: 0; width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 50%; justify-self: center; }
-#nudge-toast .nudge-x:hover { background: rgba(255, 255, 255, .18); }
-
-#nudge-toast .nudge-toast-line { display: block; }
-#nudge-toast .nudge-toast-line:first-child:not(:only-child) { font-weight: 700; }
-#nudge-toast { transition: opacity .6s ease, transform .6s ease; }
-#nudge-toast.nudge-fade { opacity: 0; transform: translateX(-50%) translateY(8px); }
+#nudge-toast[data-tone="ok"] { --accent: #237538; background: #f1faf3; border-color: #9dcfa9; color: #174c24; }
+#nudge-toast[data-tone="warn"] { --accent: #a65a00; background: #fff8e7; border-color: #efb355; color: #613500; }
+#nudge-toast[data-tone="err"] { --accent: #b12704; background: #fff4f2; border-color: #eeafa4; color: #861b07; }
+#nudge-toast .nudge-toast-icon {
+  display: grid; place-items: center; width: 19px; height: 19px;
+  color: #fff; background: var(--accent); border-radius: 50%; font-size: 13px; font-weight: 700;
+}
+#nudge-toast[data-tone="warn"] .nudge-toast-icon {
+  background: #ffb529; color: #4d2a00; clip-path: polygon(50% 0, 100% 96%, 0 96%); padding-top: 4px;
+}
+#nudge-toast .nudge-x, #nudge-pop .nudge-x {
+  color: inherit; width: 24px; height: 24px; border-radius: 50%; margin-top: -2px; margin-right: -3px;
+}
+#nudge-toast .nudge-x:hover, #nudge-pop .nudge-x:hover { background: rgba(15, 17, 17, .08); }
+#nudge-toast .nudge-toast-line { display: block; overflow-wrap: anywhere; white-space: pre-line; }
+#nudge-toast .nudge-toast-line:first-child { font-weight: 700; font-size: 15px; line-height: 20px; }
+#nudge-toast .nudge-toast-line + .nudge-toast-line { margin-top: 3px; }
+#nudge-toast .nudge-toast-line.nudge-next { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(15, 17, 17, .16); }
+#nudge-toast .nudge-next::before {
+  content: ""; display: inline-block; width: 11px; height: 10px; margin-right: 6px;
+  border: 1px solid currentColor; border-top-width: 3px; border-radius: 2px; vertical-align: -2px;
+}
+#nudge-toast.nudge-fade { opacity: 0; }
