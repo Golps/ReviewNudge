@@ -644,7 +644,8 @@ async function ready(env, tabId, n) {
 async function sendAll(w) {
   launcherOf(w).click();
   await waitFor(() => !idle(w), 2000, 'batch start').catch(() => {});
-  return waitFor(() => idle(w) && statusText(w), 30000, 'batch end');
+  // The toolbar can briefly be idle with an intermediate status during the final repaint.
+  return waitFor(() => idle(w) && toastOf(w) && !toastOf(w).hidden && statusText(w), 30000, 'batch end');
 }
 async function stopBackground() {}
 async function tap(env, w, id) {
@@ -1303,7 +1304,8 @@ async function main() {
       env.store.statuses[X].lookedAt = Date.now() - 11 * 60 * 1000; // ten minutes later…
       w = await ready(env, env.openList(), 1); // …the page is opened again
     }
-    await waitFor(() => st(env, X).status === 'sent', 8000, 'settled').catch(() => {});
+    // Storage can settle before the page repaints its label.
+    await waitFor(() => st(env, X).status === 'sent' && label(w, X) === 'Sent ✓', 8000, 'settled').catch(() => {});
     check('H1 a lookup settles it: Amazon has the request → "Sent ✓"', st(env, X).status === 'sent' && label(w, X) === 'Sent ✓', `${st(env, X).status} ${label(w, X)}`);
     btnOf(w, X).click();
     await sleep(600);
