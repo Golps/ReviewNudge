@@ -29,6 +29,7 @@ const WORKER = speed(read('content/amazon-pages.js'), [
   ['location.assign(url)', 'window.__nav(url)'],
 ]);
 const ORDERS = speed(read('content/orders-page.js'), [
+  ['  init();', '  window.__ordersReady = init();'],
   ['GAP_MIN_MS = 3000', 'GAP_MIN_MS = 20'],
   ['GAP_MAX_MS = 6000', 'GAP_MAX_MS = 40'],
   ['RESULT_TIMEOUT_MS = 60000', 'RESULT_TIMEOUT_MS = 5000'],
@@ -1725,6 +1726,8 @@ async function main() {
     const x = id(1301);
     const env = new Env(new Site({ [x]: { age: 2, amazon: 'notEligible' } }));
     const w = await ready(env, env.openList(), 1);
+    // Pills appear during the first scan, before init installs scroll and Escape listeners.
+    await w.__ordersReady;
     const pill = btnOf(w, x);
     pill.getBoundingClientRect = () => ({ top: 700, bottom: 722, left: 900, width: 110 });
     pill.click();
