@@ -693,7 +693,7 @@ async function main() {
     check('B1 one tap sends via quick send (1 request, no Yes page)', st(env, id(1)).status === 'sent' && env.posts[id(1)] === 1 && !env.yesClicks[id(1)], JSON.stringify(st(env, id(1))));
     check('B1 no order page opened (returns come from Manage Returns); no tabs or frames left', !env.visits[id(1)] && frames(w) === 0 && !env.bgTabs && openTabs(env).length === 1);
     check('B1 correct marketplace (Amazon.com)', env.lastMarketplace === 'ATVPDKIKX0DER');
-    check('B1 green "Sent ✓" + notice', label(w, id(1)) === 'Sent ✓' && toastText(w) === 'Review requested ✓', `${label(w, id(1))} / ${toastText(w)}`);
+    check('B1 green "Sent ✓" + notice', label(w, id(1)) === 'Sent ✓' && toastText(w) === 'Review requested' && toastOf(w).querySelector('.nudge-toast-icon').textContent === '✓', `${label(w, id(1))} / ${toastText(w)}`);
     check('B1 fast (well under a second in simulation)', took < 1500, `${took}ms`);
     btnOf(w, id(1)).click();
     await sleep(60);

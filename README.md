@@ -1,10 +1,10 @@
-<p align="center">
-  <img src="docs/images/banner.png" alt="ReviewNudge: ask every eligible buyer for a review in one click" width="100%">
-</p>
+<p align="center"><img src="icons/icon-96.png" width="64" alt=""></p>
+<h1 align="center">ReviewNudge</h1>
 
 <p align="center">
-  <b>One click sends Amazon's own <i>Request a Review</i> to every eligible order in Seller Central.</b><br>
-  Free, open source, and private: it runs entirely in your browser.
+  <b>Request reviews for eligible orders in Amazon Seller Central with one click.</b><br>
+  Runs locally in your browser. Order results stay on your device.<br>
+  Only Seller Central receives the checks and review requests. No ReviewNudge server or analytics.
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="#watch-the-1-minute-overview">Video</a> ·
+  <a href="#see-it-in-action">Video</a> ·
   <a href="#privacy-and-safety">Privacy</a> ·
   <a href="#how-reviewnudge-is-different">How it's different</a> ·
   <a href="docs/HOW-IT-WORKS.md">Under the hood</a> ·
@@ -30,9 +30,11 @@
 
 ## See it in action
 
-<img src="docs/media/ReviewNudge-overview-compressed.gif" alt="ReviewNudge checking returns, sending review requests one at a time, moving to page 2 and showing a summary" width="100%">
+[Download the captioned overview (MP4)](docs/media/ReviewNudge-overview-full.mp4)
 
-<sub>All orders, products and returns shown are made up. The full overview with sound is <a href="#watch-the-1-minute-overview">below</a>.</sub>
+<img src="docs/media/ReviewNudge-overview-compressed.gif" alt="ReviewNudge displays order details, sends requests one at a time and shows either a green summary or an amber returns warning." width="100%">
+
+<sub>Recorded with the extension's actual controls on a local test page. The orders and Amazon responses are simulated. No buyers were contacted.</sub>
 
 ## Why ReviewNudge exists
 
@@ -51,25 +53,25 @@ Most review tools ask you to connect your seller account to their servers, pay a
 | **Skips returns and refunds** | Checks **Manage Returns** (seller-fulfilled and FBA) and the orders page first. Orders with a return (requested, pending, approved or completed) or a refund are skipped. |
 | **Every page** | Works through the newest orders automatically, up to 100 pages. It stops when it reaches orders placed more than 45 days ago. |
 | **Tells you what's next** | Finishes with a short summary and the next day more orders open, e.g. *Next batch: Sep 29 (4 orders)*. |
-| **Private** | No account, no servers, no tracking. It talks only to Seller Central, and results stay on your computer. |
+| **Private** | Processing and storage stay in your browser. The extension connects only to Seller Central through your existing session. |
 
 ## How it works
 
-**1. Every order gets a label.** Right under each order number, a small label shows where it stands, from Amazon's own answer.
+**1. Check the labels.** ReviewNudge checks eligibility with Amazon and marks returns and refunds it finds. Select an **Opens** label to see the estimated date. **Check & request review** checks again and sends a request if the order qualifies.
 
-<img src="docs/images/orders-page-pills.png" alt="Manage Orders page with a label under each order: Opens ~Oct 4, Request review, Refunded · skipped" width="100%">
+<img src="docs/images/order-details.png" alt="The compact Not eligible yet pop-up opens above the last order and shows an estimated date and a Check &amp; request review button." width="100%">
 
-**2. Returns are skipped.** Your Manage Returns and FBA returns lists are read as the page opens, and every order on them is marked and never sent.
+**2. Click Request Reviews.** ReviewNudge checks any orders it hasn't confirmed today, then sends one request at a time with a short pause between orders. Select **Stop** in the toolbar to end the run early.
 
-<img src="docs/images/returns-check.png" alt="The Manage Returns list is read and a matching order is marked Returned · skipped" width="100%">
+<img src="docs/images/sending.png" alt="The toolbar shows the current request and a Stop control. The order list shows sent, returned, refunded and already requested labels." width="100%">
 
-**3. Click Request Reviews.** It checks any order not yet confirmed today with Amazon, then requests a review for each one Amazon accepts, one at a time with a short pause between each. When a page is done, it opens the next one.
+**3. Check the result.** The green summary shows the number sent, skipped orders and the next estimated opening date when available.
 
-<img src="docs/images/sending-page-2.png" alt="Page 2 of the orders list while ReviewNudge sends, with Sent labels" width="100%">
+<img src="docs/images/run-summary.png" alt="Four review requests sent, two returns or refunds skipped, and one order expected to open on December 13." width="100%">
 
-**4. It shows a summary**, including when the next batch opens. An older order can arrive later, so one expired review window won't stop the run.
+**If the returns check is incomplete**, an amber notice identifies the list ReviewNudge couldn't fully read. It still skips known returns and refunds, but other returns may have received a request.
 
-<img src="docs/images/run-summary.png" alt="Summary notice: Done. Sent 6 across 2 pages. Next batch: Sep 29 (1 order), then Oct 4 (1 order)." width="100%">
+<img src="docs/images/returns-warning.png" alt="An amber notice reports four requests sent and explains that the FBA returns check was incomplete." width="100%">
 
 ### What the labels mean
 
@@ -84,21 +86,11 @@ Most review tools ask you to connect your seller account to their servers, pay a
 | **Needs a look** | Yes was pressed but Amazon's answer wasn't seen. ReviewNudge asks Amazon again and updates it; it's never re-sent on its own. |
 | **Error – tap** | A request really failed today. Tap for the reason and to try again. |
 
-There are no settings and no menus. Tapping any label explains it. Hover over the button to see the last run's summary.
-
-## Watch the 1-minute overview
-
-What it does, how a run works, and how it keeps your data private, with sound.
-
-https://github.com/user-attachments/assets/3f7e35fd-601d-4a0a-9d73-c98cd373a144
-
-<sub>Made-up orders only. Music: "Rose Water" by massobeats.</sub>
+Select **Request review** to send a single request. Other labels open details. Press **Escape** to close the order pop-up. Hover over **Request Reviews** to see the last run's summary.
 
 ## Privacy and safety
 
-<img src="docs/images/privacy.png" alt="Your browser connects only to Seller Central. No other servers." width="100%">
-
-ReviewNudge was built with sensitive seller data in mind:
+ReviewNudge processes your orders locally. The extension needs a connection to Seller Central to check orders and request reviews.
 
 - **Runs entirely in your browser.** There is no ReviewNudge server, account, or sign-up.
 - **Talks only to Amazon Seller Central** (`sellercentral.amazon.com`), using the session you're already signed in with. It never sees or stores your password.

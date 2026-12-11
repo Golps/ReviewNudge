@@ -1420,7 +1420,7 @@
     }
     const warning = single && returnsUnread ? RETURNS_NOTES[returnsUnread] : '';
     if (rec.status === 'sent') {
-      if (single) notice(warning ? { title: 'Review requested · Returns check incomplete', detail: warning } : 'Review requested ✓', warning ? 'warn' : 'ok', null, !!warning);
+      if (single) notice(warning ? { title: 'Review requested · Returns check incomplete', detail: warning } : 'Review requested', warning ? 'warn' : 'ok', null, !!warning);
     } else if (rec.status === 'error' || rec.status === 'unknown') {
       attention = true;
       renderLauncher();

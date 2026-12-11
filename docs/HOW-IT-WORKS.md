@@ -55,8 +55,8 @@ When you click **Request Reviews**:
 5. **Plan.** Only orders Amazon said today can be requested are queued. The delivery-date estimate decides only if Amazon's answer can't be read at all.
 6. **Send**, one order at a time, with a random 3–6 second pause between orders.
 7. **Next page.** ReviewNudge clicks **Next** and repeats steps 4–6 until it reaches the [pagination limit](#moving-through-pages).
-8. **Summary.** For example:
-   > **Done.**<br>Sent 63 · 3 returns/refunds skipped · 1 already requested.<br>Next batch: Sep 29 (4 orders), then Oct 1 (3 orders).
+8. **Summary.** A compact notice shows the number sent, page count for multi-page runs, skipped orders and the next estimated batch when available.
+   > **4 review requests sent**<br>2 returns/refunds skipped<br>Next batch: Dec 13 (1 order).
 
 ## Asking Amazon about each order
 
@@ -103,7 +103,7 @@ A buyer in the middle of a return or refund has no reason to get a review reques
 
 The lists are read when Manage Orders opens and every 15 minutes during long runs. ReviewNudge keeps the returns it finds across different layouts, partial reads and diagnostics, including matches for orders that appear on later pages.
 
-**Best effort by design.** If a list can't be read in full, ReviewNudge doesn't guess: it still skips every return it could read and every return shown on the orders page, keeps sending, and adds a line to the summary, for example *Manage FBA returns couldn't be read, so FBA returns not shown on the orders page may not have been skipped.* A CAPTCHA or sign-in page is different: see [When it stops](#when-it-stops).
+**Returns checks are best effort.** If a list can't be read in full, ReviewNudge still skips every return it could read and every return shown on the orders page. It continues sending. The amber **Returns check incomplete** notice names the affected list and explains which returns may have been missed. A CAPTCHA or sign-in page stops the run. See [When it stops](#when-it-stops).
 
 ## Sending a request
 
