@@ -409,10 +409,11 @@
   // Reads every page of the returns list. { ok, ids } or { ok: false, why, ids }
   // (ids = what could be read, still worth skipping). Only succeeds if it read at
   // least as many orders as the page's own total.
-  async function readReturns(io) {
+  async function readReturns(io, found = new Set()) {
     let page = await stableReturns(io, null, RETURNS_LOAD_MS);
     if (page.fail) return { ok: false, why: page.fail, blocked: !!page.blocked, snippet: page.snippet };
     const total = page.total;
+    page.ids.forEach((id) => found.add(id));
 
     // Show the most rows per page Amazon offers (fewer pages to click through).
     if (page.ids.length < total) {
@@ -426,12 +427,12 @@
         s.dispatchEvent(new Ev('input', { bubbles: true }));
         s.dispatchEvent(new Ev('change', { bubbles: true }));
         const bigger = await stableReturns(io, page.sig, RETURNS_PAGE_MS);
+        if (bigger.blocked) return { ok: false, why: bigger.fail, blocked: true, ids: page.ids };
         if (!bigger.fail) page = bigger;
         break;
       }
     }
 
-    const found = new Set();
     let rows = 0;
     for (let n = 0; n < RETURNS_MAX_PAGES; n++) {
       page.ids.forEach((id) => found.add(id));
@@ -450,10 +451,11 @@
   // From a (seller-fulfilled) Manage Returns page, open the FBA returns list and
   // read it too. { ok, ids } · { ok: false, missing: true } when the page offers
   // no way to FBA returns at all · { ok: false, why, blocked? } otherwise.
-  async function readFbaReturns(io) {
+  async function readFbaReturns(io, found) {
     const find = () =>
       deepAll(io.doc(), `${CLICKABLE}, [role="option"], kat-option`).find((e) => !inOurUi(e) && FBA_ENTRY.test(labelOf(e)) && isVisible(e)) || null;
-    const onFbaPage = () => FBA_PAGE.test(pageText(io.doc(), false));
+    // A "Manage FBA returns" link on the seller page isn't evidence of arrival.
+    const onFbaPage = () => FBA_PAGE.test(pageText(io.doc(), true));
     // A plain <select> switch between seller-fulfilled and FBA.
     let switched = false;
     for (const sel of deepAll(io.doc(), 'select')) {
@@ -493,13 +495,14 @@
       const text = doc && doc.body ? pageText(doc, false) : '';
       const block = doc && doc.body ? blocker(doc, io.url(), text) : null;
       if (block) return { ok: false, why: block, blocked: true };
-      if (FBA_PAGE.test(text)) break;
+      if (doc && doc.body && onFbaPage()) break;
       if (Date.now() - start > RETURNS_LOAD_MS) return { ok: false, why: "the FBA returns page didn't load" };
       await sleep(POLL_MS);
     }
     // If the page can filter by *return authorized* date, use that (it lists a
     // return from the day it's authorized, before any refund).
     const byAuth = await useAuthorizedDateFilter(io);
+    if (byAuth && byAuth.blocked) return byAuth;
     // Then widen the date range as far as the page allows.
     const choices = deepAll(io.doc(), 'label, [role="radio"], kat-radiobutton').filter((e) => !inOurUi(e));
     let range = null;
@@ -513,10 +516,11 @@
       if (!checked) {
         const before = readReturnsPage(io.doc()).sig;
         clickEl(input || range);
-        await stableReturns(io, before, RETURNS_PAGE_MS); // new results, or the same if nothing changed
+        const changed = await stableReturns(io, before, RETURNS_PAGE_MS);
+        if (changed.blocked) return { ok: false, blocked: true, why: changed.fail };
       }
     }
-    const r = await readReturns(io);
+    const r = await readReturns(io, found);
     // For the diagnostic: which filter and date range the list was read with.
     return { ...r, filter: byAuth ? 'return authorized date' : 'customer refunded date', range: range ? labelOf(range) : "the page's default" };
   }
@@ -532,7 +536,8 @@
         const before = readReturnsPage(doc).sig;
         sel.value = opt.value;
         sel.dispatchEvent(new Ev('change', { bubbles: true }));
-        await stableReturns(io, before, RETURNS_PAGE_MS);
+        const changed = await stableReturns(io, before, RETURNS_PAGE_MS);
+        if (changed.blocked) return { ok: false, blocked: true, why: changed.fail };
         return true;
       }
     }
@@ -543,7 +548,8 @@
     if ((input && input.checked) || choice.getAttribute('aria-checked') === 'true' || choice.getAttribute('aria-selected') === 'true') return true;
     const before = readReturnsPage(doc).sig;
     clickEl(input || choice);
-    await stableReturns(io, before, RETURNS_PAGE_MS);
+    const changed = await stableReturns(io, before, RETURNS_PAGE_MS);
+    if (changed.blocked) return { ok: false, blocked: true, why: changed.fail };
     return true;
   }
 

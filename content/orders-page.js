@@ -444,6 +444,22 @@
     return 'ATVPDKIKX0DER';
   }
 
+  // Capture the row before asynchronous checks. A detached row no longer
+  // has a sales channel, so recomputing it later can silently default to US.
+  let sendingOrder = null;
+  const listChanged = () => ({ status: 'error', fatal: true, unrecorded: true, detail: 'The orders list changed. Check the current list and start again.' });
+  const orderContext = (id) => ({
+    id, button: buttons.get(id), anchor: anchors.get(id), marketplaceId: marketplaceFor(id), href: location.href,
+  });
+
+  function stillOnOrder(order) {
+    if (!order || !isListPage() || onCanceledTab() || location.href !== order.href) return false;
+    const { id, button, anchor } = order;
+    if (!button?.isConnected || !anchor?.isConnected || buttons.get(id) !== button || anchors.get(id) !== anchor) return false;
+    const current = (anchor.textContent || '').match(ORDER_ID) || (anchor.getAttribute('href') || '').match(ORDER_ID);
+    return current?.[0] === id && marketplaceFor(id) === order.marketplaceId;
+  }
+
   // ---------- toolbar button ----------
   function makeLauncher() {
     const b = document.createElement('button');
@@ -666,6 +682,7 @@
     try {
       const onList = isListPage();
       if (onList && onCanceledTab()) {
+        if (inBatch) stopRequested = true;
         removeOurUi();
         return;
       }
@@ -766,7 +783,7 @@
   // Every message about a job carries its id, so a late message from an earlier
   // order can never move or finish the next one.
   const startJob = (id, b, mode) =>
-    send({ type: 'runJob', job: { orderId: id, url: b.dataset.nudgeUrl, orderDate: b.dataset.nudgeDate || null, closesOn: closesOn(b) || null, mode, marketplaceId: marketplaceFor(id) } });
+    send({ type: 'runJob', job: { orderId: id, url: b.dataset.nudgeUrl, orderDate: b.dataset.nudgeDate || null, closesOn: closesOn(b) || null, mode, marketplaceId: sendingOrder.marketplaceId } });
   const reportJob = (jobId, result) => send({ type: 'jobResult', jobId, result });
   const stageJob = async (jobId, stage, note) => (await send({ type: 'stage', jobId, stage, note })) === true;
 
@@ -848,7 +865,7 @@
         currentUrl = u;
         return frameLoader(frame, u);
       },
-      setStage: async (stage, note) => !dead && !!jobId && stageJob(jobId, stage, note),
+      setStage: async (stage, note) => !dead && !!jobId && stillOnOrder(sendingOrder) && stageJob(jobId, stage, note),
       report: async (result) => (!dead && jobId ? reportJob(jobId, result) : false),
     };
   }
@@ -876,7 +893,10 @@
   // { ok: false, why, ids } (ids = whatever could be read) or { blocked, why }.
   async function readReturnsList() {
     const whys = [];
-    let partial = [];
+    // Different layouts can expose different subsets. Keep every positive match,
+    // including pages read before a later timeout.
+    const sf = new Set();
+    const fbaSeen = new Set();
     const menu = menuReturnsUrl();
     const urls = [menu, ...RETURNS_URLS.map((p) => `${location.origin}${p}`)].filter((u, i, all) => u && all.indexOf(u) === i);
     for (const url of urls) {
@@ -887,23 +907,22 @@
           whys.push("the returns page couldn't be opened");
           continue;
         }
-        const r = await withTimeout(globalThis.__nudgeReadReturns(io), RETURNS_READ_TIMEOUT_MS, { ok: false, why: 'the returns list took too long' });
-        if (r.blocked) return r; // a CAPTCHA or sign-in page: don't try again elsewhere
+        const r = await withTimeout(globalThis.__nudgeReadReturns(io, sf), RETURNS_READ_TIMEOUT_MS, { ok: false, why: 'the returns list took too long' });
+        if (r.blocked) return { ...r, sfIds: [...sf] };
         if (!r.ok) {
           whys.push(r.why);
-          if (r.ids && r.ids.length > partial.length) partial = r.ids;
           continue;
         }
         r.via = url === menu ? "Seller Central's Manage Returns link" : /gp\/returns/.test(url) ? 'the classic Manage Returns page' : 'the Manage Returns page';
-        r.sfIds = r.ids.slice();
+        r.sfIds = [...sf];
         // FBA returns live on their own page, one click away. Silent when the
         // account has no FBA returns page; reported when it has one that can't be read.
-        const fba = await withTimeout(globalThis.__nudgeReadFbaReturns(io), RETURNS_READ_TIMEOUT_MS, { ok: false, why: 'the FBA returns list took too long' }).catch((e) => ({
+        const fba = await withTimeout(globalThis.__nudgeReadFbaReturns(io, fbaSeen), RETURNS_READ_TIMEOUT_MS, { ok: false, why: 'the FBA returns list took too long' }).catch((e) => ({
           ok: false,
           why: e && e.message,
         }));
-        if (fba.blocked) return fba;
-        r.fbaIds = fba.ids || [];
+        if (fba.blocked) return { ...fba, sfIds: [...sf], fbaIds: [...fbaSeen] };
+        r.fbaIds = [...fbaSeen];
         r.ids = r.sfIds.concat(r.fbaIds);
         r.fba = fba.ok ? 'read' : fba.missing ? 'none' : 'failed';
         r.fbaInfo = fba; // for the diagnostic
@@ -915,7 +934,7 @@
         frame.remove();
       }
     }
-    return { ok: false, why: whys[whys.length - 1] || 'unknown', ids: partial };
+    return { ok: false, why: whys[whys.length - 1] || 'unknown', ids: [...sf] };
   }
 
   const returnMark = (id, b) => ({
@@ -932,6 +951,8 @@
   // in full is noted in the run's summary. A CAPTCHA or sign-in page stops everything.
   async function ensureReturns() {
     if (returnsList && Date.now() - returnsList.at < RETURNS_REFRESH_MS) {
+      if (returnsList.failed) returnsUnread = 'sf';
+      else if (returnsList.fbaFailed && !returnsUnread) returnsUnread = 'fba';
       return { ok: !returnsList.failed && !returnsList.fbaFailed, why: returnsList.failed || returnsList.fbaFailed };
     }
     checkingReturns = true;
@@ -943,12 +964,23 @@
       checkingReturns = false;
       renderLauncher();
     }
-    if (r.blocked) return { ok: false, blocked: true, why: r.why }; // Amazon wants a person: stop, don't cache
+    await rememberReturns(r);
+    if (r.blocked) return { ok: false, blocked: true, why: r.why };
+    return { ok: !returnsList.failed && !returnsList.fbaFailed, why: returnsList.failed || returnsList.fbaFailed };
+  }
+
+  async function rememberReturns(r) {
+    // A later, narrower list can't undo an observed return, even on a page
+    // we have not visited yet. The diagnostic shares this same cache.
+    const sfIds = new Set(returnsList?.sfIds);
+    const fbaIds = new Set(returnsList?.fbaIds);
+    for (const id of r.sfIds || r.ids || []) sfIds.add(id);
+    for (const id of r.fbaIds || []) fbaIds.add(id);
     returnsList = {
-      at: Date.now(),
-      ids: new Set(r.ids || []),
-      sfIds: new Set(r.sfIds || r.ids || []),
-      fbaIds: new Set(r.fbaIds || []),
+      at: r.blocked ? 0 : Date.now(), // require a fresh read after a challenge
+      ids: new Set([...sfIds, ...fbaIds]),
+      sfIds,
+      fbaIds,
       failed: r.ok ? '' : r.why || 'unknown',
       fbaFailed: r.ok && r.fba === 'failed' ? (r.fbaInfo && r.fbaInfo.why) || 'unknown' : '',
     };
@@ -960,7 +992,6 @@
       if (returnsList.ids.has(id) && !(rec && FINAL_STATUSES.includes(rec.status))) await send(returnMark(id, b));
     }
     await repaintAll();
-    return { ok: !returnsList.failed && !returnsList.fbaFailed, why: returnsList.failed || returnsList.fbaFailed };
   }
 
   const RETURNS_NOTES = {
@@ -979,24 +1010,28 @@
     return m ? m.getAttribute('content') : '';
   }
 
-  const solicitationUrl = (id) =>
-    `${location.origin}/messaging/api/solicitations/${encodeURIComponent(id)}/productReviewAndSellerFeedback?marketplaceId=${marketplaceFor(id)}&isReturn=false`;
+  const solicitationUrl = (id, marketplaceId = sendingOrder?.id === id ? sendingOrder.marketplaceId : marketplaceFor(id)) =>
+    `${location.origin}/messaging/api/solicitations/${encodeURIComponent(id)}/productReviewAndSellerFeedback?marketplaceId=${marketplaceId}&isReturn=false`;
   const SIGNED_OUT = 'Seller Central asked you to sign in again. Nothing more was sent.';
 
   // The same request Amazon's "Yes" button sends on its Request a Review page.
   // Returns Amazon's answer, or { notProcessed } when Amazon clearly didn't take
   // it, or { maybe } when it may have gone through but the reply was lost.
-  async function postReviewRequest(id) {
+  function postReviewRequest(id, marketplaceId) {
+    // The deadline covers the body too. A timed-out fetch may still complete.
+    return withTimeout(postAndRead(id, marketplaceId), POST_TIMEOUT_MS, { maybe: true, timedOut: true, why: 'no answer in time' });
+  }
+
+  async function postAndRead(id, marketplaceId) {
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
     const token = csrfToken();
     if (token) headers['anti-csrftoken-a2z'] = token;
     let resp;
     try {
-      resp = await withTimeout(pageFetch(solicitationUrl(id), { method: 'POST', credentials: 'include', headers, body: '{}', redirect: 'manual' }), POST_TIMEOUT_MS, null);
+      resp = await pageFetch(solicitationUrl(id, marketplaceId), { method: 'POST', credentials: 'include', headers, body: '{}', redirect: 'manual' });
     } catch (e) {
       return { maybe: true, why: 'the connection dropped' };
     }
-    if (!resp) return { maybe: true, why: 'no answer in time' };
     if (resp.type === 'opaqueredirect' || resp.status === 0 || (resp.status >= 300 && resp.status < 400)) {
       return { signedOut: true }; // redirected to sign-in before the request was handled
     }
@@ -1055,18 +1090,26 @@
       await reportJob(job, { status: 'error', fatal: true, notProcessed: true, detail: 'Lost contact with the extension. Nothing was sent.' });
       return waitForResult(id, t0);
     }
-    let r = await postReviewRequest(id);
+    if (!stillOnOrder(sendingOrder)) {
+      const stopped = listChanged();
+      await reportJob(job, { ...stopped, notProcessed: true });
+      return stopped;
+    }
+    let r = await postReviewRequest(id, sendingOrder.marketplaceId);
     if (r.maybe) {
       // The request may have gone through. Ask Amazon (read-only) before anything else.
       const c = await checkOne(id);
-      r =
-        c.answer === 'already'
-          ? { status: 'sent', detail: 'Amazon confirmed the review request went through.' }
-          : c.answer === 'eligible'
-            ? { notProcessed: true, why: r.why } // it didn't: safe to try Amazon's page
-            : c.answer === 'notEligible'
-              ? { status: 'notEligible', detail: c.detail }
-              : { status: 'error', detail: `Amazon didn't answer clearly (${r.why}) after the request was sent. Check this order in Seller Central.` };
+      if (c.answer === 'already') {
+        r = { status: 'sent', detail: 'Amazon confirmed the review request went through.' };
+      } else if (r.timedOut) {
+        r = { status: 'unknown', fatal: true, detail: 'The request timed out and may still go through. Check this order in Seller Central.' };
+      } else if (c.answer === 'eligible') {
+        r = { notProcessed: true, why: r.why };
+      } else if (c.answer === 'notEligible') {
+        r = { status: 'notEligible', detail: c.detail };
+      } else {
+        r = { status: 'error', detail: `Amazon didn't answer clearly (${r.why}) after the request was sent. Check this order in Seller Central.` };
+      }
     }
     if (r.signedOut) {
       await reportJob(job, { status: 'error', fatal: true, notProcessed: true, detail: SIGNED_OUT });
@@ -1109,7 +1152,7 @@
       outcome =
         first === 'blocked'
           ? 'blocked'
-          : await withTimeout(globalThis.__nudgeDrive({ orderId: id, stage: 'start', marketplaceId: marketplaceFor(id) }, io), RESULT_TIMEOUT_MS, 'timeout');
+          : await withTimeout(globalThis.__nudgeDrive({ orderId: id, stage: 'start', marketplaceId: sendingOrder.marketplaceId }, io), RESULT_TIMEOUT_MS, 'timeout');
     } catch (e) {
       await io.report({ status: 'error', detail: `Unexpected problem: ${e && e.message}` });
     } finally {
@@ -1127,13 +1170,15 @@
   // One order: returns first, then Amazon's answer (read-only), then the send,
   // by the best working way: quick send → Amazon's page (invisible) → Amazon's
   // page in a background tab.
-  async function runOne(id) {
-    const b = buttons.get(id);
-    if (!b) return { status: 'error', detail: 'Order is no longer on the page.', unrecorded: true };
+  async function runOne(id, order) {
+    if (!stillOnOrder(order)) return listChanged();
+    const b = order.button;
+    sendingOrder = order;
     if (!b.dataset.nudgeDate && anchors.get(id)) b.dataset.nudgeDate = orderDateOf(anchors.get(id));
     working.add(id);
     closePop();
     const done = async (rec) => {
+      sendingOrder = null;
       working.delete(id);
       await repaintAll();
       return rec;
@@ -1144,6 +1189,7 @@
     if (ret.blocked) {
       return done({ status: 'error', fatal: true, unrecorded: true, detail: `${ret.why} while reading Manage Returns, so ReviewNudge stopped. Nothing more was sent.` });
     }
+    if (!stillOnOrder(order)) return done(listChanged());
     if (returnsList.ids.has(id)) {
       await send(returnMark(id, b));
       const { statuses = {} } = await get(['statuses']);
@@ -1166,8 +1212,11 @@
         return done(now[id] || { status: answer });
       }
     }
+    if (!stillOnOrder(order)) return done(listChanged());
     let rec = settings.method === 'fast' ? await runFast(id, b) : { usePage: true };
+    if (rec.usePage && !stillOnOrder(order)) return done(listChanged());
     if (rec.usePage) rec = settings.frameBlocked ? { useTab: true } : await runInFrame(id, b);
+    if (rec.useTab && !stillOnOrder(order)) return done(listChanged());
     if (rec.useTab) rec = await runInTab(id, b);
     return done(rec);
   }
@@ -1356,13 +1405,14 @@
       if (single) notice(rec.detail, 'err');
       return;
     }
+    const warning = single && returnsUnread ? RETURNS_NOTES[returnsUnread] : '';
     if (rec.status === 'sent') {
-      if (single) notice('Review requested ✓', 'ok');
+      if (single) notice(warning ? `Review requested ✓. ${warning}` : 'Review requested ✓', warning ? 'info' : 'ok', null, !!warning);
     } else if (rec.status === 'error' || rec.status === 'unknown') {
       attention = true;
       renderLauncher();
       showOrder(id);
-      if (single) notice(`Order ${id} didn't go through. Tap to see why.`, 'err', () => showOrder(id));
+      if (single) notice(rec.status === 'unknown' ? `Order ${id}: the request may have gone through. Tap to check.` : `Order ${id} didn't go through. Tap to see why.`, 'err', () => showOrder(id));
     } else if (single) {
       showOrder(id); // not eligible / returned / already requested: say why
     }
@@ -1378,7 +1428,9 @@
     if (!b) return;
     if (!alive()) return staleScript();
     busy = true; // claimed right away, so a second tap can't start another order
+    returnsUnread = '';
     renderLauncher();
+    const order = orderContext(id);
     let rec = null;
     try {
       await stopChecks();
@@ -1389,14 +1441,14 @@
         openPop(id);
         return;
       }
-      rec = await runOne(id);
+      rec = await runOne(id, order);
     } finally {
       busy = false;
       renderLauncher();
       kickChecks(3000);
     }
     if (!rec) return;
-    setStatus(`Order ${id}: ${viewOf(rec.checkedDay ? rec : { ...rec, checkedDay: localDay() }, b, localDay()).label}`);
+    setStatus([`Order ${id}: ${viewOf(rec.checkedDay ? rec : { ...rec, checkedDay: localDay() }, b, localDay()).label}`, RETURNS_NOTES[returnsUnread]].filter(Boolean).join(' '));
     announce(id, rec, true);
   }
 
@@ -1519,10 +1571,14 @@
     return null; // clicked, but no new orders showed up
   }
 
-  // Newest-first list: once a page has an order past 30 days, every later page is older still.
+  // Purchase dates are sorted, delivery dates aren't. Only stop at the same
+  // hard order-age limit used by pastByDates, not an estimated delivery cutoff.
   function pageReachedOldOrders() {
     const today = localDay();
-    return [...buttons.values()].some((b) => b.isConnected && viewOf(lastStatuses[b.dataset.nudgeId], b, today).group === 'past 30 days');
+    return pageIds().some((id) => {
+      const date = buttons.get(id).dataset.nudgeDate;
+      return date && daysBetween(date, today) > TOO_OLD_DAYS;
+    });
   }
 
   async function runBatch() {
@@ -1535,7 +1591,7 @@
     renderLauncher(); // spinner shows the moment the button is clicked
     closePop();
     returnsUnread = '';
-    if (returnsList && (returnsList.failed || returnsList.fbaFailed)) returnsList = null; // try again on each new run
+    if (returnsList && (returnsList.failed || returnsList.fbaFailed)) returnsList.at = 0; // retry without dropping known returns
     const tally = {};
     const skipped = new Set(); // orders with a return or refund that would otherwise be sent
     const upcoming = new Map();
@@ -1553,7 +1609,8 @@
         lastStatuses = (await get(['statuses'])).statuses || {};
         // Ask Amazon about every order on this page not yet confirmed today, so the
         // plan comes from Amazon's answers, not from delivery-date estimates.
-        const toCheck = checkOrder(pageIds());
+        const orders = pageIds().map(orderContext);
+        const toCheck = checkOrder(orders.map((order) => order.id));
         if (toCheck.length) {
           const checked = await runChecks(toCheck, {
             inRun: true,
@@ -1574,17 +1631,16 @@
         }
         const { statuses = {} } = await get(['statuses']);
         lastStatuses = statuses;
-        const plan = pageIds().filter((id) => viewOf(statuses[id], buttons.get(id), localDay()).batch);
+        const plan = orders.filter(({ id, button }) => viewOf(statuses[id], button, localDay()).batch);
         for (let i = 0; i < plan.length; i++) {
           if (stopRequested) break;
-          const id = plan[i];
+          const { id, button: b } = plan[i];
           const { statuses: now = {} } = await get(['statuses']);
-          const b = buttons.get(id);
-          if (!b || !viewOf(now[id], b, localDay()).batch) continue; // handled meanwhile
+          if (!viewOf(now[id], b, localDay()).batch) continue; // handled meanwhile
 
           progress = { i: i + 1, n: plan.length, page };
           renderLauncher();
-          const rec = await runOne(id);
+          const rec = await runOne(id, plan[i]);
           if (rec.status === 'skippedReturn') skipped.add(id);
           else if (!rec.unrecorded) count(viewOf(rec.checkedDay ? rec : { ...rec, checkedDay: localDay() }, b, localDay()).group);
 
@@ -1615,12 +1671,16 @@
         noteUpcoming(upcoming);
         if (stopReason || stopRequested) break;
 
-        // Next page, while this page still had orders inside the 30-day window.
+        // Recheck the list after the pause and before advancing to another page.
         if (pageReachedOldOrders() || page >= MAX_PAGES || !findNextPage()) break;
         progress = { i: 0, n: 0, page: page + 1 };
         renderLauncher();
         await sleep(rand(GAP_MIN_MS, GAP_MAX_MS));
         if (stopRequested) break;
+        if (orders.some((order) => !stillOnOrder(order))) {
+          stopReason = `Stopped. ${listChanged().detail}`;
+          break;
+        }
         const moved = await goToNextPage();
         if (!moved) {
           stopReason = "Stopped: the next page of orders didn't load.";
@@ -1747,9 +1807,13 @@
     }
     if (diagAbort) return;
     const sf = new Set(ret.ok ? ret.sfIds || [] : ret.ids || []);
-    const fbaIds = new Set(ret.ok && ret.fbaInfo && ret.fbaInfo.ok ? ret.fbaInfo.ids : []);
-    if (ret.blocked) log(`Manage Returns: stopped, ${ret.why}. A run would stop here too.`);
-    else if (!ret.ok) log(`Manage Returns: couldn't be read in full (${ret.why})${sf.size ? `; ${sf.size} returns were read` : ''}. A run still skips those and returns shown on the orders page, and says so in its summary.`);
+    const fbaIds = new Set(ret.fbaIds || []);
+    await rememberReturns(ret);
+    if (ret.blocked) {
+      log(`Diagnostic incomplete. Manage Returns: stopped, ${ret.why}. A run would stop here too.`);
+      return;
+    }
+    if (!ret.ok) log(`Manage Returns: couldn't be read in full (${ret.why})${sf.size ? `; ${sf.size} returns were read` : ''}. A run still skips those and returns shown on the orders page, and says so in its summary.`);
     else {
       log(`Manage Returns (seller-fulfilled): read via ${ret.via} · ${sf.size} order${sf.size === 1 ? '' : 's'} with a return (last 90 days, any status)`);
       const f = ret.fbaInfo || {};
@@ -1799,16 +1863,22 @@
     }
     await repaintAll();
     log(`\nLabels that agree with Amazon: ${match} · disagree (⚠): ${mismatch} · no answer: ${unread}`);
-    log(
-      mismatch
-        ? "⚠ = the label disagreed with Amazon. Unfinished orders' labels were just updated from Amazon's answers; a ⚠ on Sent, Already requested or Returned is worth checking in Seller Central."
-        : 'All labels agree with Amazon.'
-    );
+    const incomplete = !ret.ok || ret.fba === 'failed' || unread > 0 || match + mismatch < ids.length || !ids.length;
+    if (incomplete) log('Diagnostic incomplete. Some orders or returns could not be verified.');
+    if (mismatch) log("⚠ = the label disagreed with Amazon. Unfinished orders' labels were just updated from Amazon's answers; a ⚠ on Sent, Already requested or Returned is worth checking in Seller Central.");
+    else if (!incomplete) log('All labels agree with Amazon.');
     log('Use Copy (top right) to share this text. It is not saved anywhere.');
   }
 
   // ---------- start ----------
   async function init() {
+    // The background-tab fallback checks with the original orders tab
+    // immediately before it commits to pressing Yes.
+    api.runtime.onMessage.addListener((msg, sender, respond) => {
+      if (msg?.type !== 'confirmOrderContext') return false;
+      respond(sendingOrder?.id === msg.orderId && sendingOrder.marketplaceId === msg.marketplaceId && stillOnOrder(sendingOrder));
+      return false;
+    });
     const stored = await get(['settings', 'statuses']);
     const saved = stored.settings || {};
     // Older versions had user settings; v0.5 has none (everything is automatic).

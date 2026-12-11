@@ -49,7 +49,7 @@ Most review tools ask you to connect your seller account to their servers, pay a
 | **Asks Amazon first** | Before anything is sent, each order is checked with Amazon (read-only), so labels show what Amazon says: ready, already requested, or not open yet. Nothing is sent on a guess. |
 | **The 5–30 day window** | Amazon only allows requests 5 to 30 days after delivery. Each order shows when its window opens, and orders are picked up once Amazon opens them. |
 | **Skips returns and refunds** | Checks **Manage Returns** (seller-fulfilled and FBA) and the orders page first. Orders with a return (requested, pending, approved or completed) or a refund are skipped. |
-| **Every page** | Works through Amazon's pages of 100 orders on its own and stops once it reaches orders past the 30-day window. |
+| **Every page** | Works through the newest orders automatically, up to 100 pages. It stops when it reaches orders placed more than 45 days ago. |
 | **Tells you what's next** | Finishes with a short summary and the next day more orders open, e.g. *Next batch: Sep 29 (4 orders)*. |
 | **Private** | No account, no servers, no tracking. It talks only to Seller Central, and results stay on your computer. |
 
@@ -67,7 +67,7 @@ Most review tools ask you to connect your seller account to their servers, pay a
 
 <img src="docs/images/sending-page-2.png" alt="Page 2 of the orders list while ReviewNudge sends, with Sent labels" width="100%">
 
-**4. It stops at orders past 30 days and shows a summary**, including when the next batch opens.
+**4. It shows a summary**, including when the next batch opens. An older order can arrive later, so one expired review window won't stop the run.
 
 <img src="docs/images/run-summary.png" alt="Summary notice: Done. Sent 6 across 2 pages. Next batch: Sep 29 (1 order), then Oct 4 (1 order)." width="100%">
 
@@ -233,7 +233,7 @@ On purpose. A short, varied pause keeps it at a human pace. Around 1,000 orders 
 <details>
 <summary><b>What if Manage Returns can't be read?</b></summary>
 
-Skipping returns is best effort. If Manage Returns or Manage FBA returns can't be read in full, ReviewNudge still skips every return it could read and every order the orders page marks as returned or refunded, sends to the rest, and says so in the summary. A CAPTCHA or sign-in page stops it instead.
+Skipping returns is best effort. If Manage Returns or Manage FBA returns can't be read in full, ReviewNudge still skips every return it could read and every order the orders page marks as returned or refunded, sends to the rest, and warns you in the batch summary or single-order success notice. A CAPTCHA or sign-in page stops it instead.
 </details>
 
 <details>

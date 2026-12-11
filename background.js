@@ -232,6 +232,20 @@ async function setStage(sender, msg) {
   const job = await getJob();
   if (!isActor(job, sender, jobId)) return false;
   if (STAGES.indexOf(stage) !== STAGES.indexOf(job.stage) + 1) return false;
+  if (stage === 'clickedYes' && job.mode === 'tab') {
+    let valid = false;
+    try {
+      valid = await api.tabs.sendMessage(job.ownerTabId, {
+        type: 'confirmOrderContext', orderId: job.orderId, marketplaceId: job.marketplaceId,
+      });
+    } catch (e) {
+      // The original orders tab was closed or reloaded.
+    }
+    if (valid !== true) {
+      await finishJob(job, failureFor(job, 'The orders list changed'));
+      return false;
+    }
+  }
   job.stage = stage;
   if (note) job.note = String(note).slice(0, 200);
   await saveJob(job);

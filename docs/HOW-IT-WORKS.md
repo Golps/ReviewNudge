@@ -54,7 +54,7 @@ When you click **Request Reviews**:
 4. **Confirm.** Any order on the page not yet confirmed today is looked up now. The button shows *Checking 12 of 40 with Amazon · Stop*.
 5. **Plan.** Only orders Amazon said today can be requested are queued. The delivery-date estimate decides only if Amazon's answer can't be read at all.
 6. **Send**, one order at a time, with a random 3–6 second pause between orders.
-7. **Next page.** When the page is done, Amazon's **Next** button is clicked, unless the page already reached orders past the 30-day window. Steps 4–6 repeat there.
+7. **Next page.** ReviewNudge clicks **Next** and repeats steps 4–6 until it reaches the [pagination limit](#moving-through-pages).
 8. **Summary.** For example:
    > **Done.**<br>Sent 63 · 3 returns/refunds skipped · 1 already requested.<br>Next batch: Sep 29 (4 orders), then Oct 1 (3 orders).
 
@@ -101,7 +101,7 @@ A buyer in the middle of a return or refund has no reason to get a review reques
 2. **Manage FBA returns**, right after: ReviewNudge follows Seller Central's own link or *Seller fulfilled ▾* switch to the FBA returns page and reads it the same way (its total is shown as *N items*; an empty list counts as read). It filters by **return authorized date** when the page offers that, so a return counts from the day it's authorized; otherwise it picks the widest date range available (up to *Last year*) on Amazon's default *customer refunded date* filter. If the page offers no way to FBA returns, the account has none and this step is skipped silently.
 3. **The orders page itself**: a *Refunded* (or similar) label in an order's row. Phrases like *No refunds issued* are recognized as negations, and buttons such as *Refund order* are ignored.
 
-The lists are read when Manage Orders opens, re-read every 15 minutes during long runs, and checked against orders that appear later (Amazon's **Next**, a filter change).
+The lists are read when Manage Orders opens and every 15 minutes during long runs. ReviewNudge keeps the returns it finds across different layouts, partial reads and diagnostics, including matches for orders that appear on later pages.
 
 **Best effort by design.** If a list can't be read in full, ReviewNudge doesn't guess: it still skips every return it could read and every return shown on the orders page, keeps sending, and adds a line to the summary, for example *Manage FBA returns couldn't be read, so FBA returns not shown on the orders page may not have been skipped.* A CAPTCHA or sign-in page is different: see [When it stops](#when-it-stops).
 
@@ -110,7 +110,8 @@ The lists are read when Manage Orders opens, re-read every 15 minutes during lon
 ReviewNudge only ever sends **Amazon's own Request a Review**, the fixed message Amazon writes. It tries three ways, in order:
 
 1. **Quick send.** The same request Amazon's **Yes** button makes: `POST` to the address above with an empty body and the page's own security token. Amazon's answer is read directly: success, *already sent*, or *outside the time window*. Any other reason is never guessed at: the order goes through Amazon's page instead, where the wording is read (*already requested* wins over *not eligible*).
-   - If the reply is lost (the connection drops, no answer in 20 seconds, or a server error), the request may still have gone through. ReviewNudge asks Amazon (the read-only lookup) before anything else: a request exists → **Sent ✓**; Amazon still accepts one → Amazon's page is tried; no clear answer → **Needs a look**, never a retry.
+   - The 20-second deadline includes reading the response body. After a timeout, ReviewNudge checks whether Amazon has the request. If confirmed, the label becomes **Sent ✓**. Otherwise it stops with **Needs a look**, because the original request may still be processing.
+   - After a connection error or server error, a read-only lookup checks the result. If Amazon confirms the request, the label becomes **Sent ✓**. If Amazon still accepts one, ReviewNudge tries Amazon's page. An unclear result becomes **Needs a look**.
    - A redirect means Seller Central wants you to sign in: the run stops and nothing more is sent.
 2. **Amazon's page, invisibly.** If the quick send is refused, ReviewNudge opens the order's page and Amazon's Request a Review page in an invisible frame and clicks **Yes**, exactly as you would.
 3. **Amazon's page in a background tab**, if the browser won't show Amazon's page in a frame.
@@ -133,7 +134,7 @@ Every order runs as a **job** in the background script with three stages: `start
 
 Manage Orders shows up to 100 orders per page, newest first. After finishing a page, ReviewNudge:
 
-- **stops** if any order on the page is past the 30-day window (every later page is older still), or if there's no enabled **Next** button;
+- **stops** when a page reaches orders placed more than 45 days ago, no enabled **Next** button remains, or it has processed 100 pages. Older orders can arrive later, so one expired delivery window alone does not end a run.
 - otherwise clicks **Next**, waits until a different set of orders has loaded and settled, and continues. A page that doesn't change within 30 seconds stops the run, and the summary says so.
 
 ## When it stops
@@ -141,7 +142,8 @@ Manage Orders shows up to 100 orders per page, newest first. After finishing a p
 - You click the button again (**Stop**). It stops after the current order or lookup.
 - Amazon shows a **CAPTCHA** or **sign-in** page, or redirects a lookup or request to sign-in, anywhere during the run, including while reading the returns lists. Nothing more is sent.
 - **Two errors in a row**, or an order that ends as **Needs a look**.
-- It reaches orders past the 30-day window, or the last page.
+- The original row disappears, the order's marketplace changes, or you switch to Canceled before sending.
+- It reaches the [pagination limit](#moving-through-pages).
 
 Every stop ends with the summary notice. When a specific order caused it, tapping the notice shows that order.
 
@@ -182,4 +184,4 @@ It exists so anyone can verify the extension against their own account, and so b
 
 ## Testing
 
-`npm test` runs the real extension files against a simulated browser and a simulated Seller Central: fake tabs, storage, background restarts, Amazon's orders, order, review, Manage Returns (new and classic) and FBA returns pages, CAPTCHAs, sign-in redirects, lost replies, page reloads mid-send, slow pages, double taps, pagination and more (114 checks). Messaging follows Chrome's rules, the strictest of the three browsers. `npm run lint` runs Mozilla's add-on checker.
+`npm test` runs the real extension files against a simulated browser and a simulated Seller Central: fake tabs, storage, background restarts, Amazon's orders, order, review, Manage Returns (new and classic) and FBA returns pages, CAPTCHAs, sign-in redirects, lost replies, page reloads mid-send, slow pages, double taps, pagination and incomplete diagnostics. Messaging follows Chrome's rules, the strictest of the three browsers. `npm run lint` runs Mozilla's add-on checker.

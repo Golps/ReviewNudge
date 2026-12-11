@@ -429,6 +429,13 @@ class Env {
           env.bgTabs = (env.bgTabs || 0) + 1;
           return env.createTab(url);
         },
+        sendMessage: async (id, msg) => {
+          const listener = env.tabs.get(id)?.win?.__message;
+          if (!listener) throw new Error('No receiving tab');
+          let result;
+          listener(clone(msg), {}, (reply) => { result = reply; });
+          return result;
+        },
         update: async (id, props) => {
           env.activated = (env.activated || []).concat(id);
           return { id };
@@ -519,6 +526,7 @@ class Env {
       return null;
     };
     w.browser = { runtime: { id: 'review-nudge-test', sendMessage: (msg) => this.toBackground(msg, tab, owner) }, storage: this.storageApi(owner) };
+    w.browser.runtime.onMessage = { addListener: (listener) => { w.__message = listener; } };
     w.__nudgeFrameLoader = (frame, u) => this.frameLoad(frame, u, tab);
     w.fetch = (u, opts) => this.api(new URL(u, url).href, opts || {});
     if (page.script) page.script(w, this, tab);
@@ -1609,6 +1617,23 @@ async function main() {
     };
     const end = await sendAll(w);
     check('A disappearing Canadian row stops the batch without a US retry', env.sends[x] && !env.posts[y] && /Stopped/.test(end), end);
+    w.close();
+  }
+
+  for (const method of ['frame', 'tab']) {
+    const x = id(1214);
+    const site = new Site({ [x]: { age: 12, channel: 'Amazon.ca', req: 'js' } });
+    site.getMode = 'json';
+    const env = new Env(site, { store: S4({ method: 'page', frameBlocked: method === 'tab', switchedDay: localDay() }) });
+    const w = await ready(env, env.openList(), 1);
+    let opened = false;
+    env.onReviewPage = () => {
+      opened = true;
+      btnOf(w, x).closest('tr').remove();
+    };
+    launcherOf(w).click();
+    await waitFor(() => toastText(w), 8000, 'fallback outcome');
+    check(`Row removed before Yes in ${method} stops the send`, opened && !env.yesClicks[x] && !env.store.currentJob && /Stopped/.test(toastText(w)), toastText(w));
     w.close();
   }
 
