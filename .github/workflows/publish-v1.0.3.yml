@@ -1,0 +1,59 @@
+name: Publish ReviewNudge v1.0.3
+on:
+  push:
+    branches: ['fix/reviewnudge-confirmed-regressions']
+    paths: ['.github/workflows/publish-v1.0.3.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Golps/ReviewNudge' && github.event.before == 'e50768936fe7acca0d7b4c39fb4337e420f8f508'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e50768936fe7acca0d7b4c39fb4337e420f8f508
+          persist-credentials: false
+      - name: Package and verify the tested extension
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'e50768936fe7acca0d7b4c39fb4337e420f8f508'
+          test "$(jq -r .version manifest.json)" = '1.0.3'
+          test "$(git hash-object docs/media/ReviewNudge-overview-full.mp4)" = 'be9f9483d23ba8f27dfdd5ca918c6c27ccde9baa'
+          sh scripts/package.sh
+          unzip -tq dist/ReviewNudge-1.0.3.zip
+          unzip -q dist/ReviewNudge-1.0.3.zip -d "$RUNNER_TEMP/extension"
+          test "$(find "$RUNNER_TEMP/extension" -type f | wc -l)" -eq 10
+          for path in manifest.json background.js content/* icons/*; do
+            cmp "$path" "$RUNNER_TEMP/extension/$path"
+          done
+          sha256sum dist/ReviewNudge-1.0.3.zip docs/media/ReviewNudge-overview-full.mp4
+          cat > "$RUNNER_TEMP/release.md" <<'NOTES'
+          Download **ReviewNudge-1.0.3.zip** below and unzip it to install the extension. The [installation guide](https://github.com/Golps/ReviewNudge/tree/v1.0.3#install) covers Chrome, Firefox and Safari.
+
+          ## What changed
+
+          - Keep the original order selection during a run and stop if the list changes unexpectedly.
+          - Preserve return and refund information across checks and warn when a returns list is incomplete.
+          - Handle stalled confirmations, page changes and incomplete diagnostics more reliably.
+          - Keep order details on screen and show sent counts, skipped orders and the next batch in a compact summary.
+          - Add regression tests and a captioned demo of the extension running locally with fictional orders.
+
+          ## Where your data goes
+
+          ReviewNudge processes orders and stores results locally in your browser. Only Amazon Seller Central receives the order checks and review requests through your existing session. There is no ReviewNudge server or tracking.
+
+          [Watch the 37-second captioned demo](https://github.com/Golps/ReviewNudge/releases/download/v1.0.3/ReviewNudge-overview-full.mp4) · [See the animated preview](https://github.com/Golps/ReviewNudge/tree/v1.0.3#see-it-in-action)
+          NOTES
+      - name: Publish v1.0.3 with the extension and captioned demo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/Golps/ReviewNudge/git/ref/heads/main --jq '.object.sha')" = 'e50768936fe7acca0d7b4c39fb4337e420f8f508'
+          test "$(gh api repos/Golps/ReviewNudge/git/matching-refs/tags/v1.0.3 --jq 'length')" = 0
+          gh release create v1.0.3 --repo Golps/ReviewNudge --target 'e50768936fe7acca0d7b4c39fb4337e420f8f508' \
+            --title 'ReviewNudge v1.0.3' --latest --notes-file "$RUNNER_TEMP/release.md" \
+            dist/ReviewNudge-1.0.3.zip docs/media/ReviewNudge-overview-full.mp4
