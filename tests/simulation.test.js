@@ -78,7 +78,8 @@ class Site {
     if (this.returnsLayout === 'login') return { html: '<h1>Sign in</h1><input type="password">' };
     if (this.returnsLayout !== 'new') return { html: '<h1>Something went wrong</h1>' };
     const rows = this.returns.map((id) => `<tr><td>US</td><td><a href="#">${id}</a><br>Pat</td><td><span>Pending refund</span></td></tr>`).join('');
-    const fbaLink = this.fbaVia === 'link' ? '<a href="/manage/returns/afn">View FBA Returns</a>' : '';
+    const fbaLink = this.fbaVia === 'link' ? '<a href="/manage/returns/afn">View FBA Returns</a>'
+      : this.fbaVia === 'manage' ? '<a href="/manage/returns/afn">Manage FBA returns</a>' : '';
     const fbaMenu = this.fbaVia === 'menu' ? '<button id="ful">Seller fulfilled</button><div id="fulmenu" hidden><button id="afn">Fulfilled by Amazon</button></div>' : '';
     return {
       html: `${fbaMenu}<h1>Manage returns <span>(${this.returns.length})</span></h1>${fbaLink}<table>${rows}</table>`,
@@ -980,7 +981,7 @@ async function main() {
   }
 
   // F1–F3: FBA returns (their own page, one click from Manage Returns)
-  for (const via of ['link', 'menu']) {
+  for (const via of ['link', 'menu', 'manage']) {
     const site = new Site({ [id(351)]: { age: 12, amazon: 'eligible' }, [id(352)]: { age: 14, amazon: 'eligible' } });
     site.fbaVia = via;
     site.fbaReturns = [{ id: id(352), days: 45 }]; // only shows with the 90-day filter
@@ -1506,6 +1507,175 @@ async function main() {
     await ready(env, env.openList(), 1);
     await sleep(2500);
     check('L4 same-day "Needs a look" stays, and isn\'t asked about again within 10 minutes', st(env, id(1111)).status === 'unknown' && label(w, id(1111)) === 'Needs a look' && gets === 1 && env.gets[id(1111)] === 1, `${st(env, id(1111)).status} gets=${env.gets && env.gets[id(1111)]}`);
+  }
+
+  // Returns found on an earlier attempt remain exclusions, even if another
+  // layout has a longer or apparently complete list.
+  for (const complete of [true, false]) {
+    const x = id(1201), y = id(1202);
+    const site = new Site({ [x]: { age: 12 }, [y]: { age: 12 } });
+    site.getMode = 'json';
+    site.newReturns = () => ({ html: `<h1>Total Returns: 2</h1><p>${x}</p>` });
+    site.classicReturns = () => ({ html: `<h1>Total Returns: ${complete ? 1 : 2}</h1><p>${y}</p>` });
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 2);
+    await sendAll(w);
+    check(`Returns union with ${complete ? 'complete' : 'partial'} fallback`, !env.posts && [x, y].every((k) => st(env, k).status === 'skippedReturn'));
+    w.close();
+  }
+
+  async function diagnostic(w) {
+    launcherOf(w).dispatchEvent(new w.MouseEvent('click', { bubbles: true, altKey: true }));
+    const field = w.document.querySelector('#nudge-diag textarea');
+    await waitFor(() => idle(w) && field.value, 10000, 'diagnostic');
+    w.document.querySelector('#nudge-diag [data-close]').click();
+    return field.value;
+  }
+
+  {
+    const x = id(1203);
+    const site = new Site({ [x]: { age: 12 } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    await waitFor(() => st(env, x).status === 'eligible');
+    site.returns = [x];
+    const report = await diagnostic(w);
+    site.returns = [];
+    await sendAll(w);
+    check('Diagnostic return overrides earlier empty cache', report.includes('Orders on this page with a return or refund: 1') && st(env, x).status === 'skippedReturn' && !env.posts);
+    w.close();
+  }
+
+  // A challenge during a control change must not be treated as an ordinary
+  // partial read, even if the next attempt would succeed.
+  for (const control of ['size', 'basis', 'range']) {
+    const site = new Site({ [id(1204)]: { age: 12 } });
+    site.getMode = 'json';
+    const challenge = (w) => {
+      w.document.body.innerHTML = control === 'basis' ? '<input type="password">' : '<p>Enter the characters you see</p>';
+    };
+    if (control === 'size') {
+      site.newReturns = () => ({
+        html: `<h1>Total Returns: 20</h1><p>${id(1205)}</p><select><option>10</option><option>50</option></select>`,
+        script: (w) => w.document.querySelector('select').addEventListener('change', () => challenge(w)),
+      });
+    } else {
+      site.fbaVia = 'link';
+      site.fbaPage = () => ({
+        html: '<h1>Manage FBA returns</h1><p>0 items</p>' + (control === 'basis'
+          ? '<select><option>Customer refunded date</option><option>Return authorized date</option></select>'
+          : '<label><input type="radio">Last year</label>'),
+        script: (w) => w.document.querySelector('input,select').addEventListener('change', () => {
+          challenge(w);
+          setTimeout(() => { if (w.document) w.document.body.innerHTML = '<p>0 items</p>'; }, 80);
+        }),
+      });
+    }
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    const end = await sendAll(w);
+    check(`Challenge on returns ${control} stops before sending`, /Stopped.*(?:CAPTCHA|sign in)/.test(end) && !env.posts, end);
+    w.close();
+  }
+
+  {
+    const x = id(1206);
+    const site = new Site({ [x]: { age: 12 } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    const load = env.frameLoad.bind(env);
+    env.frameLoad = async (...args) => {
+      w.document.body.insertAdjacentHTML('afterbegin', '<div role="tab" aria-selected="true">Canceled</div>');
+      return load(...args);
+    };
+    launcherOf(w).click();
+    await waitFor(() => toastText(w), 6000, 'batch outcome after tab change');
+    check('Canceled while checking returns prevents the pending send', /Stopped/.test(toastText(w)) && !env.posts && !env.store.currentJob, toastText(w));
+    w.close();
+  }
+
+  {
+    const x = id(1207), y = id(1208);
+    const site = new Site({ [x]: { age: 12 }, [y]: { age: 15, channel: 'Amazon.ca' } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 2);
+    const api = env.api.bind(env);
+    env.api = async (url, options) => {
+      if (options.method === 'POST' && url.includes(x)) btnOf(w, y).closest('tr').remove();
+      return api(url, options);
+    };
+    const end = await sendAll(w);
+    check('A disappearing Canadian row stops the batch without a US retry', env.sends[x] && !env.posts[y] && /Stopped/.test(end), end);
+    w.close();
+  }
+
+  for (const phase of ['headers', 'body']) {
+    const x = id(1209);
+    const site = new Site({ [x]: { age: 12 } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    const timer = w.setTimeout.bind(w);
+    w.setTimeout = (fn, ms, ...args) => timer(fn, ms === 20000 ? 100 : ms, ...args);
+    const api = env.api.bind(env);
+    let attempts = 0;
+    env.api = async (url, options) => {
+      if (options.method !== 'POST') return api(url, options);
+      attempts++;
+      if (phase === 'headers') {
+        await sleep(450);
+        return api(url, options);
+      }
+      return { type: 'basic', status: 200, json: () => new Promise(() => {}) };
+    };
+    launcherOf(w).click();
+    await waitFor(() => attempts, 4000, 'quick send');
+    await sleep(800);
+    check(`POST stalled at ${phase}: bounded wait, no second attempt`, idle(w) && !env.store.currentJob && st(env, x).status === 'unknown' && attempts === 1 && !env.visits[x] && !env.yesClicks[x], st(env, x).status);
+    w.close();
+  }
+
+  {
+    const x = id(1210), y = id(1211);
+    const site = new Site({ [x]: { age: 35, transit: 4 }, [y]: { age: 36, transit: 10 } });
+    site.getMode = 'json';
+    site.pageSize = 1;
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    const end = await sendAll(w);
+    check('Later delivery on an older order is still checked on page 2', env.listPages === 1 && env.sends[y] && !env.sends[x], end);
+    w.close();
+  }
+
+  for (const failure of ['sign-in', 'unreadable', 'returns']) {
+    const site = new Site({ [id(1212)]: { age: 12 } });
+    site.getMode = 'json';
+    if (failure === 'returns') site.returnsLayout = 'captcha';
+    const env = new Env(site);
+    if (failure === 'sign-in') env.api = async () => ({ type: 'opaqueredirect', status: 0 });
+    if (failure === 'unreadable') site.getMode = 'none';
+    const w = await ready(env, env.openList(), 1);
+    const report = await diagnostic(w);
+    check(`Diagnostic distinguishes ${failure} from agreement`, /incomplete/i.test(report) && !report.includes('All labels agree') && !env.posts && (failure !== 'returns' || !env.gets));
+    w.close();
+  }
+
+  for (const fba of [false, true]) {
+    const x = id(1213);
+    const site = new Site({ [x]: { age: 12 } });
+    site.getMode = 'json';
+    if (fba) {
+      site.fbaVia = 'link';
+      site.fbaPage = () => ({ html: '<p>Loading…</p>' });
+    } else site.frameBlocked = true;
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    await tap(env, w, x);
+    check(`Single send warns about unreadable ${fba ? 'FBA' : 'seller'} returns`, env.posts[x] === 1 && toastText(w).includes('Review requested') && toastText(w).includes(fba ? "Manage FBA returns couldn't" : "Manage Returns couldn't"), toastText(w));
+    w.close();
   }
 
   await sleep(300);
