@@ -1637,6 +1637,19 @@ async function main() {
     w.close();
   }
 
+  // Positive control for the context check. In the text-only layout our
+  // pill lives inside the same table cell as the order number.
+  {
+    const x = id(1215);
+    const site = new Site({ [x]: { age: 12 } }, 'tdtext');
+    site.getMode = 'json';
+    const env = new Env(site, { store: S4({ method: 'page', frameBlocked: true, switchedDay: localDay() }) });
+    const w = await ready(env, env.openList(), 1);
+    const end = await sendAll(w);
+    check('Background tab can confirm an unchanged plain-text order', env.bgTabs === 1 && env.yesClicks[x] === 1 && st(env, x).status === 'sent', end);
+    w.close();
+  }
+
   for (const phase of ['headers', 'body']) {
     const x = id(1209);
     const site = new Site({ [x]: { age: 12 } });

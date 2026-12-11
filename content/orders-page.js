@@ -456,7 +456,8 @@
     if (!order || !isListPage() || onCanceledTab() || location.href !== order.href) return false;
     const { id, button, anchor } = order;
     if (!button?.isConnected || !anchor?.isConnected || buttons.get(id) !== button || anchors.get(id) !== anchor) return false;
-    const current = (anchor.textContent || '').match(ORDER_ID) || (anchor.getAttribute('href') || '').match(ORDER_ID);
+    // Plain table cells contain our own label as well as the order number.
+    const current = spacedText(anchor).match(ORDER_ID) || (anchor.getAttribute('href') || '').match(ORDER_ID);
     return current?.[0] === id && marketplaceFor(id) === order.marketplaceId;
   }
 
@@ -1592,6 +1593,7 @@
     closePop();
     returnsUnread = '';
     if (returnsList && (returnsList.failed || returnsList.fbaFailed)) returnsList.at = 0; // retry without dropping known returns
+    const initialOrders = pageIds().map(orderContext);
     const tally = {};
     const skipped = new Set(); // orders with a return or refund that would otherwise be sent
     const upcoming = new Map();
@@ -1609,7 +1611,7 @@
         lastStatuses = (await get(['statuses'])).statuses || {};
         // Ask Amazon about every order on this page not yet confirmed today, so the
         // plan comes from Amazon's answers, not from delivery-date estimates.
-        const orders = pageIds().map(orderContext);
+        const orders = page === 1 ? initialOrders : pageIds().map(orderContext);
         const toCheck = checkOrder(orders.map((order) => order.id));
         if (toCheck.length) {
           const checked = await runChecks(toCheck, {
