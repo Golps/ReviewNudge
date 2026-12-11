@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3
+
+- Keep the original order selection during a run and stop if the list changes unexpectedly.
+- Preserve return and refund information across checks and warn when a returns list is incomplete.
+- Handle stalled confirmations, page changes and incomplete diagnostics more reliably.
+- Keep order details on screen and show sent counts, skipped orders and the next batch in a compact summary.
+- Add regression tests and a captioned demo of the extension running locally with fictional orders.
+
 ## 1.0.2
 
 - Check the selected Manage Orders tab before reading order rows. ReviewNudge stays off the Canceled tab and removes its UI there.

@@ -30,7 +30,7 @@
 
 ## See it in action
 
-[Download the captioned overview (MP4)](docs/media/ReviewNudge-overview-full.mp4)
+[Download the 37-second captioned demo (MP4)](https://github.com/Golps/ReviewNudge/raw/refs/heads/main/docs/media/ReviewNudge-overview-full.mp4)
 
 <img src="docs/media/ReviewNudge-overview-compressed.gif" alt="ReviewNudge displays order details, sends requests one at a time and shows either a green summary or an amber returns warning." width="100%">
 
