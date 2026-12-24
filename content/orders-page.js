@@ -51,7 +51,7 @@
   const INTERACTIVE = 'button, a, select, option, [role="button"], [role="link"], [role="menu"], [role="menuitem"], kat-button, kat-link, kat-dropdown';
   const FINAL_STATUSES = ['sent', 'already', 'skippedReturn', 'closed', 'unknown'];
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sleep = globalThis.__nudgeSleep;
   const rand = (a, b) => a + Math.random() * (b - a);
   const pad = (n) => String(n).padStart(2, '0');
   const localDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -128,11 +128,16 @@
     const opens = opensOn(b);
     return opens ? addDays(opens, 30 - OPENS_AFTER_DELIVERY_DAYS) : '';
   }
+  const olderThanLimit = (b, today) => !!b.dataset.nudgeDate && daysBetween(b.dataset.nudgeDate, today) > TOO_OLD_DAYS;
   // Past the window by the dates alone (no need to ask Amazon).
   function pastByDates(b, today) {
     const closes = closesOn(b);
-    const age = b.dataset.nudgeDate ? daysBetween(b.dataset.nudgeDate, today) : null;
-    return !!((closes && today > closes) || (age !== null && age > TOO_OLD_DAYS));
+    if (closes && today > closes) return true;
+    if (!olderThanLimit(b, today)) return false;
+    // An old order is still open while its promised delivery date allows it
+    // (long handling times, slow shipping).
+    const deliverBy = b.dataset.nudgeDeliverBy;
+    return !(deliverBy && today <= addDays(deliverBy, 30));
   }
 
   // ---------- what each pill says ----------
@@ -148,10 +153,9 @@
     const orderDate = b ? b.dataset.nudgeDate : '';
     const opens = b ? opensOn(b) : '';
     const notOpenYet = !!opens && opens > today;
-    const closes = b ? closesOn(b) : '';
     const age0 = orderDate ? daysBetween(orderDate, today) : null;
     const past = () => V('⊘ Past 30 days', 'past', 'past 30 days', { final: true });
-    const isPast = (closes && today > closes) || (age0 !== null && age0 > TOO_OLD_DAYS);
+    const isPast = !!b && pastByDates(b, today);
     const waiting = () =>
       notOpenYet ? V(`Opens ~${shortDate(opens)}`, 'muted', 'not eligible yet') : V('Not eligible yet', 'muted', 'not eligible yet');
     // Ready to send: the estimated open date has passed (or there's nothing to estimate from).
@@ -555,7 +559,7 @@
       stopRequested && busy
         ? 'Stopping…'
         : checkingReturns
-          ? 'Checking returns…'
+          ? `Checking returns…${inBatch ? ' · Stop' : ''}`
           : inBatch && progress && progress.check
           ? `${progress.page > 1 ? `Page ${progress.page} · ` : ''}Checking ${progress.i} of ${progress.n} with Amazon · Stop`
           : inBatch && progress && !progress.n
@@ -1180,6 +1184,9 @@
     return waitForResult(id, t0);
   }
 
+  // Stop was clicked before this order's request went out: nothing was sent.
+  const STOPPED = { status: 'stopped', unrecorded: true };
+
   // One order: returns first, then Amazon's answer (read-only), then the send,
   // by the best working way: quick send → Amazon's page (invisible) → Amazon's
   // page in a background tab.
@@ -1203,6 +1210,7 @@
       return done({ status: 'error', fatal: true, unrecorded: true, detail: `${ret.why} while reading Manage Returns, so ReviewNudge stopped. Nothing more was sent.` });
     }
     if (!stillOnOrder(order)) return done(listChanged());
+    if (stopRequested) return done(STOPPED);
     if (returnsList.ids.has(id)) {
       await send(returnMark(id, b));
       const { statuses = {} } = await get(['statuses']);
@@ -1226,10 +1234,13 @@
       }
     }
     if (!stillOnOrder(order)) return done(listChanged());
+    if (stopRequested) return done(STOPPED);
     let rec = settings.method === 'fast' ? await runFast(id, b) : { usePage: true };
     if (rec.usePage && !stillOnOrder(order)) return done(listChanged());
+    if (rec.usePage && stopRequested) return done(STOPPED);
     if (rec.usePage) rec = settings.frameBlocked ? { useTab: true } : await runInFrame(id, b);
     if (rec.useTab && !stillOnOrder(order)) return done(listChanged());
+    if (rec.useTab && stopRequested) return done(STOPPED);
     if (rec.useTab) rec = await runInTab(id, b);
     return done(rec);
   }
@@ -1256,6 +1267,8 @@
     if (rec && rec.verifiedDay === today) return false;
     if (rec && rec.lookedAt && Date.now() - rec.lookedAt < RELOOK_MS) return false; // "Needs a look": asked recently
     if (pastByDates(b, today)) return false; // Amazon won't take it; no need to ask
+    // Can't have been delivered 5 days ago yet, so Amazon can't accept it.
+    if (b.dataset.nudgeDate && daysBetween(b.dataset.nudgeDate, today) < OPENS_AFTER_DELIVERY_DAYS) return false;
     return !rowReturn(id) && !(returnsList && returnsList.ids.has(id));
   }
 
@@ -1380,6 +1393,7 @@
       .catch(() => {})
       .finally(() => {
         if (checkRun === run) checkRun = null;
+        if (checksOff()) kickChecks(checkPausedUntil - Date.now() + 100); // go on once the pause is over
       });
     checkRun = run;
     await run;
@@ -1420,7 +1434,7 @@
     }
     const warning = single && returnsUnread ? RETURNS_NOTES[returnsUnread] : '';
     if (rec.status === 'sent') {
-      if (single) notice(warning ? { title: 'Review requested · Returns check incomplete', detail: warning } : 'Review requested', warning ? 'warn' : 'ok', null, !!warning);
+      if (single) notice(warning ? { title: 'Review requested · Returns check incomplete', detail: warning } : 'Review requested', warning ? 'warn' : 'ok', null, warning ? 12000 : 6000);
     } else if (rec.status === 'error' || rec.status === 'unknown') {
       attention = true;
       renderLauncher();
@@ -1480,7 +1494,9 @@
   // ---------- notices at the bottom of the screen ----------
   let toast = null;
   let toastTimer = null;
-  function notice(text, tone, onClick, sticky) {
+  // `ms` is how long it stays up; KEEP_OPEN leaves it until it's closed or replaced.
+  const KEEP_OPEN = Infinity;
+  function notice(text, tone, onClick, ms = tone === 'err' ? 15000 : 6000) {
     if (!toast || !toast.isConnected) {
       toast = el('div');
       toast.id = 'nudge-toast';
@@ -1519,10 +1535,11 @@
     toast.hidden = false;
     clearTimeout(toastTimer);
     toast.classList.remove('nudge-fade');
+    if (ms === KEEP_OPEN) return;
     toastTimer = setTimeout(() => {
       toast.classList.add('nudge-fade');
       toastTimer = setTimeout(() => { toast.hidden = true; toast.classList.remove('nudge-fade'); }, 600);
-    }, tone === 'err' ? 15000 : sticky ? 12000 : 6000);
+    }, ms);
   }
 
   // ---------- every eligible order, page after page ----------
@@ -1593,27 +1610,30 @@
     const end = Date.now() + NEXT_PAGE_TIMEOUT_MS;
     let last = '';
     let since = 0;
-    while (Date.now() < end) {
+    for (;;) {
       await sleep(POLL_PAGE_MS);
       await scan();
       const now = pageIds().join(',');
-      if (!now || now === before) continue;
-      if (now !== last) {
-        last = now;
-        since = Date.now();
-      } else if (Date.now() - since >= PAGE_SETTLE_MS) return true;
+      const late = Date.now() >= end;
+      if (now && now !== before) {
+        if (now !== last) {
+          // New orders seen for the first time get their settling time even at the
+          // deadline: a hidden tab or a sleeping computer can wake up late.
+          if (late && last) return null;
+          last = now;
+          since = Date.now();
+        } else if (Date.now() - since >= PAGE_SETTLE_MS) return true;
+      } else if (late) return null; // clicked, but no new orders showed up
     }
-    return null; // clicked, but no new orders showed up
   }
 
-  // Purchase dates are sorted, delivery dates aren't. Only stop at the same
-  // hard order-age limit used by pastByDates, not an estimated delivery cutoff.
+  // Purchase dates are sorted, delivery dates aren't. Only stop at the hard
+  // order-age limit, not an estimated delivery cutoff, and go on while an order
+  // past that limit is still open because of a late deliver-by date.
   function pageReachedOldOrders() {
     const today = localDay();
-    return pageIds().some((id) => {
-      const date = buttons.get(id).dataset.nudgeDate;
-      return date && daysBetween(date, today) > TOO_OLD_DAYS;
-    });
+    const old = pageIds().map((id) => buttons.get(id)).filter((b) => olderThanLimit(b, today));
+    return old.length > 0 && old.every((b) => pastByDates(b, today));
   }
 
   async function runBatch() {
@@ -1625,6 +1645,7 @@
     attention = false;
     renderLauncher(); // spinner shows the moment the button is clicked
     closePop();
+    if (toast) toast.hidden = true; // the previous run's summary
     returnsUnread = '';
     if (returnsList && (returnsList.failed || returnsList.fbaFailed)) returnsList.at = 0; // retry without dropping known returns
     const initialOrders = pageIds().map(orderContext);
@@ -1677,6 +1698,7 @@
           progress = { i: i + 1, n: plan.length, page };
           renderLauncher();
           const rec = await runOne(id, plan[i]);
+          if (rec === STOPPED) break;
           if (rec.status === 'skippedReturn') skipped.add(id);
           else if (!rec.unrecorded) count(viewOf(rec.checkedDay ? rec : { ...rec, checkedDay: localDay() }, b, localDay()).group);
 
@@ -1744,7 +1766,7 @@
       // Stopped runs retain the specific reason and the order shortcut.
       const completed = !stopReason && !stopped && (done || warning);
       const tone = stopReason || tally.errors ? 'err' : warning ? 'warn' : tally.sent && !stopped ? 'ok' : 'info';
-      notice(completed ? batchNotice(tally, page, next, warning) : text, tone, problemId ? () => showOrder(problemId) : null, true);
+      notice(completed ? batchNotice(tally, page, next, warning) : text, tone, problemId ? () => showOrder(problemId) : null, KEEP_OPEN);
       renderLauncher();
       kickChecks(3000);
     }
@@ -1826,6 +1848,7 @@
     } finally {
       busy = false;
       renderLauncher();
+      kickChecks(3000);
     }
   }
 

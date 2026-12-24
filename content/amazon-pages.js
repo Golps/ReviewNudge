@@ -23,7 +23,21 @@
   const HELLO_RETRY_MS = 500;
   const US_MARKETPLACE_ID = 'ATVPDKIKX0DER';
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Browsers fire timers started from other timers only once a minute after a tab
+  // has been hidden for 5 minutes. Continuing from a message instead of the timer
+  // itself keeps each wait separate, so long runs keep their pace in the background.
+  const sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(() => {
+        if (typeof MessageChannel !== 'function') return resolve();
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+          port1.close();
+          resolve();
+        };
+        port2.postMessage(0);
+      }, ms);
+    });
   const rand = (a, b) => a + Math.random() * (b - a);
 
   const CLICKABLE =
@@ -554,6 +568,7 @@
   }
 
   // Shared with orders-page.js (same extension world).
+  globalThis.__nudgeSleep = sleep;
   globalThis.__nudgeReadReturns = readReturns;
   globalThis.__nudgeReadFbaReturns = readFbaReturns;
   globalThis.__nudgeDrive = drive;
