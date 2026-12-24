@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.4
 
 - **Stop** no longer lets one more request go out when it's clicked while returns are being checked.
 - Long runs no longer end with "the next page of orders didn't load" because the tab was in the background.
@@ -8,6 +8,7 @@
 - Label checks resume by themselves after a 10-minute pause, and after the diagnostic.
 - The run summary stays on screen until it's closed.
 - Orders placed less than 5 days ago aren't looked up, so runs start sending sooner.
+- New captioned demo: the real extension on a simulated store with made-up orders.
 
 ## 1.0.3
 

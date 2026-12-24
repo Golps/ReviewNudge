@@ -30,11 +30,11 @@
 
 ## See it in action
 
-[Download the 37-second captioned demo (MP4)](https://github.com/Golps/ReviewNudge/raw/refs/heads/main/docs/media/ReviewNudge-overview-full.mp4)
+[Watch in full quality: the 33-second captioned demo (MP4)](https://github.com/Golps/ReviewNudge/raw/refs/heads/main/docs/media/ReviewNudge-overview-full.mp4)
 
-<img src="docs/media/ReviewNudge-overview-compressed.gif" alt="ReviewNudge displays order details, sends requests one at a time and shows either a green summary or an amber returns warning." width="100%">
+<img src="docs/media/ReviewNudge-overview.webp" alt="ReviewNudge labels each order on the Manage Orders page, shows when an order opens for requests, sends requests one at a time across two pages, and ends with a green summary: 9 review requests sent, 3 returns or refunds skipped, and the dates of the next batch." width="100%">
 
-<sub>Recorded with the extension's actual controls on a local test page. The orders and Amazon responses are simulated. No buyers were contacted.</sub>
+<sub>Recorded with the real extension on a local test page that imitates Seller Central. The store, orders, buyer names and Amazon responses are made up. Waiting time is sped up where marked. No buyers were contacted.</sub>
 
 ## Why ReviewNudge exists
 
@@ -264,7 +264,7 @@ ReviewNudge/            ← this folder is the extension (load it in any browser
 ├── icons/
 ├── tests/              simulated Seller Central (fake browser, fake Amazon pages)
 ├── scripts/            package.sh · make-icons.py
-├── docs/               HOW-IT-WORKS.md · PRIVACY.md · images/ (screenshots) · media/ (overview video, full and compressed)
+├── docs/               HOW-IT-WORKS.md · PRIVACY.md · images/ (screenshots) · media/ (overview video, MP4 and looping WebP)
 └── assets/             full-size logo
 ```
 
