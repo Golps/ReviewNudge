@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.4
 
 - **Stop** no longer lets one more request go out when it's clicked while returns are being checked.
 - Long runs no longer end with "the next page of orders didn't load" because the tab was in the background.
