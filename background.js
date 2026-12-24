@@ -87,6 +87,9 @@ function buildRecord(prev, result, orderDate, closesOn) {
     rec.firstIneligibleDay = prev.firstIneligibleDay || day;
     const since = daysBetween(rec.firstIneligibleDay, day);
     const age = rec.orderDate ? daysBetween(rec.orderDate, day) : null;
+    // Still inside the estimated window (a late deliver-by date): keep asking.
+    const windowAhead = isDay(rec.closesOn) && day <= rec.closesOn;
+    if (windowAhead) return rec;
     if (since >= CLOSE_AFTER_INELIGIBLE_DAYS) {
       rec.status = 'closed';
       rec.detail = `Amazon has said "not eligible" since ${rec.firstIneligibleDay}.`;
@@ -371,7 +374,8 @@ async function migrate() {
   await api.storage.local.remove('today');
   if (!statuses) return;
   for (const [id, rec] of Object.entries(statuses)) {
-    if (!rec || rec.status === 'greyed' || (rec.status === 'eligible' && !rec.verifiedDay)) {
+    const closedEarly = rec && rec.status === 'closed' && isDay(rec.closesOn) && localDay() <= rec.closesOn; // 1.0.3 and earlier gave up on slow deliveries
+    if (!rec || closedEarly || rec.status === 'greyed' || (rec.status === 'eligible' && !rec.verifiedDay)) {
       delete statuses[id];
       continue;
     }

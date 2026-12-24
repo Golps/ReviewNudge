@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Stop** no longer lets one more request go out when it's clicked while returns are being checked.
+- Long runs no longer end with "the next page of orders didn't load" because the tab was in the background.
+- Orders over 45 days old with a late deliver-by date are checked with Amazon instead of showing **Past 30 days**.
+- Label checks resume by themselves after a 10-minute pause, and after the diagnostic.
+- The run summary stays on screen until it's closed.
+- Orders placed less than 5 days ago aren't looked up, so runs start sending sooner.
+
 ## 1.0.3
 
 - Keep the original order selection during a run and stop if the list changes unexpectedly.

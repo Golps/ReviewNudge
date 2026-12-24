@@ -533,7 +533,7 @@ class Env {
     if (page.script) page.script(w, this, tab);
     if (url.startsWith('https://sellercentral.amazon.com/')) {
       w.eval(WORKER);
-      w.eval(ORDERS);
+      w.eval(this.site.checkPause ? speed(ORDERS, [['CHECK_PAUSE_MS = 10 * 60 * 1000', `CHECK_PAUSE_MS = ${this.site.checkPause}`]]) : ORDERS);
     }
   }
   // Amazon's internal endpoint behind the Yes button.
@@ -1132,7 +1132,7 @@ async function main() {
       [id(603)]: { age: 12, amazon: 'already' },
       [id(605)]: { age: 12, amazon: 'already' }, // "Needs a look" that did go through
       [id(606)]: { age: 12, amazon: 'eligible' }, // an old 0.8.2 guess
-      [id(607)]: { age: 2, amazon: 'notEligible' }, // not open yet
+      [id(607)]: { age: 6, amazon: 'notEligible' }, // not open yet
     };
     const site = new Site(orders);
     site.getMode = 'json';
@@ -1746,6 +1746,140 @@ async function main() {
     w.close();
   }
 
+  // Stop while the returns lists are being read: that order isn't sent
+  {
+    const x = id(1401);
+    const site = new Site({ [x]: { age: 12 } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    const load = env.frameLoad.bind(env);
+    env.frameLoad = async (...args) => {
+      await sleep(300);
+      return load(...args);
+    };
+    launcherOf(w).click();
+    await waitFor(() => launcherText(w) === 'Checking returns… · Stop', 5000, 'returns check');
+    launcherOf(w).click();
+    await waitFor(() => idle(w) && toastText(w), 8000, 'stopped');
+    check('Stop during the returns check sends nothing', !env.posts && !env.store.currentJob && st(env, x).status === 'eligible' && toastText(w) === 'Stopped.', toastText(w));
+    w.close();
+  }
+
+  // A hidden tab can wake up after the next-page deadline, with the new orders already there
+  {
+    const site = new Site({ [id(1411)]: { age: 12 }, [id(1412)]: { age: 13 } });
+    site.getMode = 'json';
+    site.pageSize = 1;
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    w.document.querySelector('.a-last a').addEventListener('click', () => {
+      w.setTimeout(() => {
+        const now = w.Date.now;
+        w.Date.now = () => now() + 60000;
+        const api = env.api.bind(env);
+        env.api = (url, options) => {
+          w.Date.now = now; // the page is in use: back to the background's clock
+          return api(url, options);
+        };
+      }, 10);
+    });
+    const end = await sendAll(w);
+    check('A late wake-up on the next page does not end the run', env.sends[id(1411)] && env.sends[id(1412)] && end === 'Done. Sent 2 across 2 pages.', end);
+    w.close();
+  }
+
+  // Orders over 45 days old stay open while their deliver-by date allows it
+  {
+    const slow = id(1421), future = id(1422), past = id(1423), written = id(1424), later = id(1425);
+    const store = S4();
+    const first = localDay(daysAgo(36));
+    store.statuses = {
+      [future]: { status: 'notEligible', checkedDay: localDay(daysAgo(1)), checkedAt: Date.now() - 86400000, firstIneligibleDay: first },
+      [written]: { status: 'closed', checkedDay: localDay(daysAgo(1)), checkedAt: Date.now() - 86400000, firstIneligibleDay: first, closesOn: localDay(daysAgo(-20)) },
+    };
+    const site = new Site({
+      [slow]: { age: 47, transit: 37 },
+      [future]: { age: 47, transit: 49, amazon: 'notEligible' },
+      [written]: { age: 47, transit: 37 },
+      [past]: { age: 47, transit: 4 },
+      [later]: { age: 46, transit: 36 },
+    });
+    site.getMode = 'json';
+    const env = new Env(site, { store });
+    const w = await ready(env, env.openList(), 5);
+    const end = await sendAll(w);
+    check('Slow deliveries over 45 days old are asked about and sent', env.sends[slow] && env.sends[later] && !(env.gets || {})[past] && label(w, past) === '⊘ Past 30 days', end);
+    check('A slow delivery is not closed before its window opens', st(env, future).status === 'notEligible' && /^Opens ~/.test(label(w, future)), label(w, future));
+    check('A slow delivery an earlier version gave up on is asked about again', env.sends[written] === 1);
+    w.close();
+  }
+  {
+    const site = new Site({ [id(1431)]: { age: 46, transit: 36 }, [id(1432)]: { age: 47, transit: 37 }, [id(1433)]: { age: 48 }, [id(1434)]: { age: 49, transit: 37 } });
+    site.getMode = 'json';
+    site.pageSize = 1;
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    const end = await sendAll(w);
+    check('Pages go on past 45 days while orders are still open, then stop', env.listPages === 2 && env.sends[id(1431)] && env.sends[id(1432)], end);
+    w.close();
+  }
+
+  // The run summary stays until it's closed or another run starts
+  {
+    const site = new Site({ [id(1441)]: { age: 12 } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    const timer = w.setTimeout.bind(w);
+    w.setTimeout = (fn, ms, ...args) => timer(fn, [6000, 12000, 15000].includes(ms) ? 20 : ms, ...args);
+    await sendAll(w);
+    await sleep(900);
+    check('Run summary stays on screen', toastText(w) === '1 review request sent', toastText(w));
+    launcherOf(w).click();
+    check('A new run clears the last summary', toastOf(w).hidden);
+    await waitFor(() => idle(w) && toastText(w), 8000, 'second run');
+    w.close();
+  }
+
+  // Orders under 5 days old can't be open, so they aren't looked up
+  {
+    const site = new Site({ [id(1451)]: { age: 4, amazon: 'notEligible' }, [id(1452)]: { age: 5, amazon: 'notEligible' } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 2);
+    await sendAll(w);
+    check('Only orders at least 5 days old are looked up', !env.gets[id(1451)] && env.gets[id(1452)] === 1, JSON.stringify(env.gets));
+    w.close();
+  }
+
+  // Lookups go on by themselves after a pause, and after a closed diagnostic
+  {
+    const orders = {};
+    for (let i = 1461; i <= 1466; i++) orders[id(i)] = { age: 12 };
+    const site = new Site(orders);
+    site.checkPause = 1000;
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 6);
+    const total = () => Object.values(env.gets || {}).reduce((a, b) => a + b, 0);
+    await waitFor(() => total() >= 5, 12000, 'five lookups');
+    site.getMode = 'json';
+    await waitFor(() => Object.keys(orders).every((k) => st(env, k).status === 'eligible'), 12000, 'resumed lookups').catch(() => {});
+    check('Paused lookups resume by themselves', Object.keys(orders).every((k) => st(env, k).status === 'eligible'), `lookups=${total()}`);
+    w.close();
+  }
+  {
+    const x = id(1471);
+    const site = new Site({ [x]: { age: 12 } });
+    site.getMode = 'json';
+    const env = new Env(site);
+    const w = await ready(env, env.openList(), 1);
+    launcherOf(w).dispatchEvent(new w.MouseEvent('click', { bubbles: true, altKey: true }));
+    w.document.querySelector('#nudge-diag [data-close]').click();
+    await waitFor(() => st(env, x).status === 'eligible', 9000, 'lookup').catch(() => {});
+    check('Lookups resume after the diagnostic is closed early', st(env, x).status === 'eligible');
+    w.close();
+  }
 
   await sleep(300);
   console.log(`\nunhandled rejections: ${unhandled.length}${unhandled.length ? `\n${unhandled.slice(0, 5).join('\n---\n')}` : ''}`);

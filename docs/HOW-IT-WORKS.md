@@ -47,7 +47,7 @@ When Manage Orders opens, before any click:
 
 1. **Scan.** Order numbers are found on the page (links, plain text or Amazon's shadow-DOM cards), and a label is placed under each one.
 2. **Returns.** Manage Returns and Manage FBA returns are read in an invisible frame (see below). Matching orders become **↩ Returned · skipped**.
-3. **Ask Amazon.** Every order that isn't finished or past its window is looked up once a day (see below), and its label updates.
+3. **Ask Amazon.** Every order that is at least 5 days old and isn't finished or past its window is looked up once a day (see below), and its label updates.
 
 When you click **Request Reviews**:
 
@@ -74,7 +74,7 @@ Amazon's answer decides the label:
 | Any other `ineligibleReason` (for example outside the time window) | **Opens ~date** or **Not eligible yet**, asked again tomorrow |
 | No readable answer | unchanged |
 
-A run and a tap on a single order always ask first, so nothing is sent to an order Amazon has closed or already has a request for. If five replies in a row can't be read (errors, not JSON), background lookups pause for 10 minutes; anything you start gives them a fresh chance. A sign-in redirect stops a run straight away. Only if Amazon's answer can't be read at all does ReviewNudge fall back to the delivery-date estimate, and even then the send itself returns Amazon's definite answer, so an already-requested order shows **Already requested**, never an error.
+A run and a tap on a single order always ask first, so nothing is sent to an order Amazon has closed or already has a request for. If five replies in a row can't be read (errors, not JSON), background lookups pause for 10 minutes and then resume by themselves; anything you start gives them a fresh chance. A sign-in redirect stops a run straight away. Only if Amazon's answer can't be read at all does ReviewNudge fall back to the delivery-date estimate, and even then the send itself returns Amazon's definite answer, so an already-requested order shows **Already requested**, never an error.
 
 **Needs a look** (Yes was pressed but Amazon's answer wasn't seen) is settled the same way: if Amazon says a request exists, it becomes **Sent ✓**. If Amazon still accepts one on the same day, it stays as it is (Amazon may still be processing it) and is asked again after 10 minutes; on a later day it goes back to **Request review**.
 
@@ -89,8 +89,8 @@ Amazon allows a request from **5 to 30 days after delivery**, not after the orde
 | **In transit / Out for delivery** | Tomorrow at the earliest |
 | No delivery date | Order date + 3 days |
 
-- **Opens** = delivery + 5 days. Before that the label shows **Opens ~date**. These orders are still asked about once a day, after the ones that would be sent, in case a delivery came early.
-- **Closes** = delivery + 30 days. After that, or when an order is more than 45 days old, the label shows **⊘ Past 30 days** and the order isn't asked about.
+- **Opens** = delivery + 5 days. Before that the label shows **Opens ~date**. These orders are still asked about once a day, after the ones that would be sent, in case a delivery came early. Orders placed less than 5 days ago aren't asked about: they can't have been delivered 5 days ago yet.
+- **Closes** = delivery + 30 days. After that, the label shows **⊘ Past 30 days** and the order isn't asked about. The same goes for an order more than 45 days old, unless its **Deliver by** date was less than 30 days ago or is still ahead.
 - When Amazon says "not eligible" for an order the dates call open, it shows **Not eligible yet** (or **⊘ Past 30 days** if it's over 30 days old) and is asked again the next day. It's never written off because Amazon said no once.
 
 ## Skipping returns and refunds
@@ -134,18 +134,18 @@ Every order runs as a **job** in the background script with three stages: `start
 
 Manage Orders shows up to 100 orders per page, newest first. After finishing a page, ReviewNudge:
 
-- **stops** when a page reaches orders placed more than 45 days ago, no enabled **Next** button remains, or it has processed 100 pages. Older orders can arrive later, so one expired delivery window alone does not end a run.
+- **stops** when a page reaches orders placed more than 45 days ago whose window has closed, no enabled **Next** button remains, or it has processed 100 pages. Older orders can arrive later, so one expired delivery window alone does not end a run.
 - otherwise clicks **Next**, waits until a different set of orders has loaded and settled, and continues. A page that doesn't change within 30 seconds stops the run, and the summary says so.
 
 ## When it stops
 
-- You click the button again (**Stop**). It stops after the current order or lookup.
+- You click the button again (**Stop**). It stops after the current order or lookup. An order whose request hasn't gone out yet, for example while the returns lists are being read, isn't sent.
 - Amazon shows a **CAPTCHA** or **sign-in** page, or redirects a lookup or request to sign-in, anywhere during the run, including while reading the returns lists. Nothing more is sent.
 - **Two errors in a row**, or an order that ends as **Needs a look**.
 - The original row disappears, the order's marketplace changes, or you switch to Canceled before sending.
 - It reaches the [pagination limit](#moving-through-pages).
 
-Every stop ends with the summary notice. When a specific order caused it, tapping the notice shows that order.
+Every run ends with the summary notice, which stays until you close it or start another run. When a specific order caused it, tapping the notice shows that order.
 
 ## What's stored, and for how long
 
